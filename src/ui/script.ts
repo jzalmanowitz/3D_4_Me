@@ -4,9 +4,11 @@ import type { Node } from '../core/types';
 import { errorText, h } from './dom';
 import type { Store } from './store';
 import type { Viewport } from './viewport';
+import * as work from './work';
 
+interface Answer { ok: boolean; results?: unknown[]; error?: string }
 export interface Script {
-  help(): typeof HELP; state(): object; run(commands: unknown): { ok: boolean; results?: unknown[]; error?: string };
+  help(): typeof HELP; state(): object; run(commands: unknown): Answer; runAsync(commands: unknown): Promise<Answer>;
   view(from?: string): string; undo(): object; redo(): object; save(): Promise<object>; check(): object;
 }
 declare global { interface Window { app3d4me?: Script } }
@@ -21,6 +23,13 @@ export function scripting(store: Store, view: Viewport, name: () => string, save
       try { const r = runCommands(store.nodes, typeof commands === 'string' ? JSON.parse(commands) : commands, store.selection); if (r.nodes !== store.nodes) store.commit(r.nodes); if (r.selection) store.select(r.selection); return { ok: true, results: r.results }; }
       catch (e) { return { ok: false, error: errorText(e) }; }
     },
+    /** Same as run, but heavy work happens in the background so the page stays alive and can be cancelled. */
+    async runAsync(commands) {
+      try {
+        const list = typeof commands === 'string' ? JSON.parse(commands) : commands; if (work.working()) throw new Error('Something else is still running'); if (!work.heavy(store.nodes, list)) return api.run(list);
+        const r = await work.commands(store.nodes, list, store.selection); if (r.nodes.length !== store.nodes.length || r.nodes.some((n, i) => JSON.stringify(n) !== JSON.stringify(store.nodes[i]))) store.commit(r.nodes); if (r.selection) store.select(r.selection); return { ok: true, results: r.results };
+      } catch (e) { return { ok: false, error: e instanceof work.Cancelled ? 'Cancelled. Nothing was changed' : errorText(e) }; }
+    },
     view(from = 'corner') { const v = VIEWS[from]; if (!v) return `Views: ${Object.keys(VIEWS).join(', ')}`; view.look(v); view.fit(); return `Showing ${from}`; },
     undo() { store.undo(); return this.state(); }, redo() { store.redo(); return this.state(); }, async save() { return { status: await save() }; },
     /** Things worth fixing before printing. */
@@ -28,15 +37,17 @@ export function scripting(store: Store, view: Viewport, name: () => string, save
       const solids = store.nodes.filter((n: Node) => !n.hole && !n.hidden), notes: string[] = []; if (!solids.length) return { ready: false, notes: ['There are no solid objects'] };
       for (const n of store.nodes) if (n.hole) notes.push(`"${n.name}" is a loose hole. Group it with a solid to make it cut`);
       for (const n of solids) { const z = (describe(n).min as number[])[2]; if (z < -0.01) notes.push(`"${n.name}" goes ${-z} mm below the plane`); else if (z > 0.01) notes.push(`"${n.name}" starts ${z} mm above the plane, which is fine if something holds it up`); }
+      const { planeW: w, planeD: dd } = store.settings; for (const n of solids) { const { min, max } = describe(n) as { min: number[]; max: number[] }; if (min[0] > w / 2 || max[0] < -w / 2 || min[1] > dd / 2 || max[1] < -dd / 2) notes.push(`"${n.name}" is completely off the workplane`); }
       const stl = exportNodes(solids, 'stl'); return { ready: !notes.length, triangles: (stl.length - 84) / 50, notes };
     },
   };
   window.app3d4me = api;
   const input = h('textarea', { rows: 6, spellcheck: 'false', 'aria-label': 'Commands to run, as JSON', placeholder: '{"do":"add","shape":"box","name":"Base","size":[40,30,10]}' }), out = h('pre', { 'aria-label': 'Command result', 'aria-live': 'polite', tabindex: 0 }, 'Results appear here. Press Help for the full list.');
-  const show = (v: unknown) => { out.textContent = JSON.stringify(v, null, 1).replace(/\[\s+(-?[\d.]+),\s+(-?[\d.]+)(?:,\s+(-?[\d.]+))?\s+\]/g, (_, a, b, c) => `[${[a, b, c].filter(x => x !== undefined).join(', ')}]`); }, go = () => { if (input.value.trim()) show(api.run(input.value)); };
+  const show = (v: unknown) => { out.textContent = JSON.stringify(v, null, 1).replace(/\[\s+(-?[\d.]+),\s+(-?[\d.]+)(?:,\s+(-?[\d.]+))?\s+\]/g, (_, a, b, c) => `[${[a, b, c].filter(x => x !== undefined).join(', ')}]`); }, go = async () => { if (!input.value.trim()) return; const a = heavyText(input.value) ? (out.textContent = 'Working…', await api.runAsync(input.value)) : api.run(input.value); show(a); };
+  const heavyText = (t: string) => { try { return work.heavy(store.nodes, JSON.parse(t)); } catch { return false; } };
   input.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); go(); } });
   const btn = (t: string, f: () => void, cls = '') => h('button', { onclick: f, class: cls }, t);
-  const panel = h('section', { class: 'commands', 'aria-label': 'Commands' }, h('div', { class: 'cmdhead' }, h('h2', {}, 'Commands'), h('button', { class: 'ghost', 'aria-label': 'Close commands', onclick: () => { panel.hidden = true; } }, '×')), h('p', { class: 'hint' }, 'Build with exact text commands. Assistants such as Claude can type here, or call window.app3d4me.run() from the page.'), input, h('div', { class: 'row' }, btn('Run', go, 'primary'), btn('List objects', () => show(api.state())), btn('Check for printing', () => show(api.check())), btn('Help', () => show(HELP))), out);
+  const panel = h('section', { class: 'commands', 'aria-label': 'Commands' }, h('div', { class: 'cmdhead' }, h('h2', {}, 'Commands'), h('button', { class: 'ghost', 'aria-label': 'Close commands', onclick: () => { panel.hidden = true; } }, '×')), h('p', { class: 'hint' }, 'Build with exact text commands. Assistants such as Claude can type here, or call window.app3d4me.run() from the page.'), input, h('div', { class: 'row' }, btn('Run', go, 'primary'), btn('List objects', async () => { try { await work.settle(store.nodes); show(api.state()); } catch (e) { show({ error: errorText(e) }); } }), btn('Check for printing', async () => { try { await work.settle(store.nodes); show(api.check()); } catch (e) { show({ error: errorText(e) }); } }), btn('Help', () => show(HELP))), out);
   panel.hidden = true;
   return { panel, toggle: () => { panel.hidden = !panel.hidden; if (!panel.hidden) input.focus(); }, dispose: () => { if (window.app3d4me === api) delete window.app3d4me; } };
 }

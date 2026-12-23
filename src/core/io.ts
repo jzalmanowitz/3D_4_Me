@@ -12,8 +12,8 @@ function b64(a: ArrayBufferView): string {
   return btoa(s);
 }
 const unb64 = (s: string) => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; };
-const meshIds = (nodes: Node[], out = new Set<string>()) => { for (const n of nodes) { if (n.mesh) out.add(n.mesh); if (n.children) meshIds(n.children, out); } return out; };
-const imageIds = (nodes: Node[], out = new Set<string>()) => { for (const n of nodes) { if (n.texture?.image) out.add(n.texture.image); if (n.children) imageIds(n.children, out); } return out; };
+export const meshIds = (nodes: Node[], out = new Set<string>()) => { for (const n of nodes) { if (n.mesh) out.add(n.mesh); if (n.children) meshIds(n.children, out); } return out; };
+export const imageIds = (nodes: Node[], out = new Set<string>()) => { for (const n of nodes) { if (n.texture?.image) out.add(n.texture.image); if (n.children) imageIds(n.children, out); } return out; };
 const encoded = new Map<string, { v: string; t: string }>();
 
 export function toDoc(nodes: Node[], settings: Settings): Doc {

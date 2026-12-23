@@ -1,5 +1,7 @@
+import type { Manifold } from 'manifold-3d';
 import { Euler, Quaternion } from 'three';
 import { bounds, boundsOf, volume, worldSolid } from './engine';
+import { MAX_TEXT, missingChars } from './fonts';
 import * as ops from './ops';
 import { shapeDef, SHAPES, SKETCH } from './shapes';
 import { DEFAULT_TEXTURE, PATTERN_NAMES, PLACES } from './texture';
@@ -20,9 +22,13 @@ const KEYS: Record<string, string[]> = {
   group: ['targets', 'name', 'mode', 'color'], ungroup: ['target'], copy: ['target', 'by', 'times', 'name'], delete: ['target'], select: ['target'],
   align: ['targets', 'axis', 'to', 'with'], mirror: ['target', 'axis'], drop: ['target'], measure: ['target', 'other'],
 };
+const MAX_AT = 10_000;
+/** Nothing useful is more than ten metres away, and the view and exports lose precision out there. */
+const inReach = (n: Node): Node => { if (n.pos.some(v => !(Math.abs(v) <= MAX_AT))) throw new Error(`"${n.name}" would be too far away. Keep positions within ${MAX_AT} mm of the centre`); return n; };
+let shapeHelp: Record<string, { size: number[]; params: Record<string, unknown> }> | undefined;
 export const HELP = {
   about: 'Send one command or a list. A list is all-or-nothing and is one undo step. Lengths are mm, angles are degrees, Z is up and the plane is z=0.',
-  target: 'An object id or its exact name. Most commands also take a list, or "selected", or "all".',
+  target: 'An object id or its exact name. Most commands also take a list, or "selected", or "all" ("*" means the same).',
   at: '[x, y, z]: x and y are the centre of the object, z is its lowest point. Leave z out to rest it on the plane.',
   commands: {
     list: { do: 'list' },
@@ -37,7 +43,8 @@ export const HELP = {
   tips: ['A hole only cuts once it is grouped with a solid.', 'Make holes poke out past the surface they cut (e.g. 1 mm each side) so no thin skin is left.', 'Give objects names so later commands can find them.', 'To pattern any shape with voronoi, delaunay or honeycomb, put the panel over it and group with mode overlap.', 'For a threaded hole in your own part: add femalethread with form "Hole cutter", leave its top 1 mm above the surface, and group it with the part. Threads keep their true width; only height can be set.'],
   texture: { about: 'Raised or carved surface patterns. They are real geometry, so they are in the STL and they print. Use with add or change; texture: null removes it.', example: { do: 'change', target: 'Grip', texture: { pattern: 'Knurl', depth: 0.8, scale: 4, on: 'Sides', carve: false } }, patterns: PATTERN_NAMES.filter(p => p !== 'Picture'), on: PLACES, scale: 'mm per repeat, 0.5 to 200', depth: 'mm, 0.05 to 20', tip: 'For a 0.4 mm nozzle use scale 2 or more and depth 0.4 or more. A picture can only be added by hand in the side panel.' },
   finish: `Screen look only, never in the STL: ${FINISHES.join(', ')}`,
-  shapes: Object.fromEntries(SHAPES.map(s => [s.kind, { size: s.size, params: Object.fromEntries(s.params.map(p => [p.key, p.options ? p.options : p.type === 'text' ? 'text' : `${p.min} to ${p.max}, default ${p.def}`])) }])),
+  /** Worked out on first use: some starting sizes follow the text or the thread standard. */
+  get shapes(): Record<string, { size: number[]; params: Record<string, unknown> }> { return (shapeHelp ??= Object.fromEntries(SHAPES.map(s => [s.kind, { size: ops.createNode(s).size.map(r2), params: Object.fromEntries(s.params.map(p => [p.key, p.options ? p.options : p.type === 'text' ? 'text' : `${p.min} to ${p.max}, default ${p.def}`])) }]))); },
 };
 
 export function describe(n: Node): Record<string, unknown> {
@@ -56,7 +63,7 @@ const axisOf = (v: unknown) => { const i = ['x', 'y', 'z'].indexOf(String(v).toL
 function place(n: Node, at: number[]): Node { const b = bounds(n, WORLD); return ops.translate(n, [at[0] - (b.min[0] + b.max[0]) / 2, at[1] - (b.min[1] + b.max[1]) / 2, (at[2] ?? 0) - b.min[2]]); }
 function applyFields(n: Node, c: Command, isNew: boolean): Node {
   const was = describe(n).at as number[];
-  if (c.name !== undefined) { if (typeof c.name !== 'string' || !c.name.trim()) throw new Error('"name" must be text'); n = { ...n, name: c.name.trim().slice(0, 80) }; }
+  if (c.name !== undefined) { if (typeof c.name !== 'string' || !c.name.trim()) throw new Error('"name" must be text'); if (/^(all|selected|\*)$/i.test(c.name.trim())) throw new Error(`"${c.name.trim()}" is a command word. Choose another name`); n = { ...n, name: c.name.trim().slice(0, 80) }; }
   if (c.color !== undefined) { if (!/^#[0-9a-f]{6}$/i.test(String(c.color))) throw new Error('"color" must look like #2d9cdb'); n = { ...n, color: String(c.color).toLowerCase(), ...(n.kind === 'group' ? { multicolor: false } : {}) }; }
   for (const k of ['hole', 'locked', 'hidden'] as const) if (c[k] !== undefined) { if (typeof c[k] !== 'boolean') throw new Error(`"${k}" must be true or false`); n = { ...n, [k]: c[k] }; }
   if (c.params !== undefined) {
@@ -64,8 +71,10 @@ function applyFields(n: Node, c: Command, isNew: boolean): Node {
     for (const [k, v] of Object.entries(c.params as object)) {
       const d = defs.find(x => x.key === k); if (!d) throw new Error(`${n.kind} has no setting "${k}". It has: ${defs.map(x => x.key).join(', ') || 'none'}`);
       if (d.options ? !d.options.includes(v) : d.type === 'text' ? typeof v !== 'string' : !isNum(v) || v < d.min! || v > d.max!) throw new Error(`"${k}" must be ${d.options ? `one of: ${d.options.join(', ')}` : d.type === 'text' ? 'text' : `a number from ${d.min} to ${d.max}`}`);
+      if (d.type === 'text' && v.length > MAX_TEXT) throw new Error(`"${k}" can be at most ${MAX_TEXT} characters`);
       p[k] = d.type === 'int' ? Math.round(v) : v;
     }
+    if (n.kind === 'text') { const t = { ...n.params, ...p }, gone = missingChars(String(t.text), String(t.font)); if (gone.length) throw new Error(`The font ${t.font} cannot draw: ${gone.slice(0, 20).join(' ')}`); }
     n = ops.setParams(n, p); if (c.hole !== undefined) n = { ...n, hole: !!c.hole };
   }
   if (c.finish !== undefined) { if (!FINISHES.includes(String(c.finish))) throw new Error(`"finish" must be one of: ${FINISHES.join(', ')}`); n = { ...n, finish: String(c.finish) }; }
@@ -84,10 +93,16 @@ function applyFields(n: Node, c: Command, isNew: boolean): Node {
   return n;
 }
 
+/** Looks close by first and only then further out: a wide search compares every triangle with every other. */
+function minGap(a: Manifold, b: Manifold): number {
+  const p = a.boundingBox(), q = b.boundingBox(), apart = Math.hypot(...[0, 1, 2].map(i => Math.max(0, p.min[i] - q.max[i], q.min[i] - p.max[i])));
+  for (let reach = apart + 0.2; ; reach = apart + (reach - apart) * 3) { const g = a.minGap(b, reach); if (g < reach * (1 - 1e-6) || reach > 1e6) return g; }
+}
 export function runCommands(start: Node[], input: unknown, selected: string[] = []): Outcome {
   const list = (Array.isArray(input) ? input : [input]) as Command[]; if (!list.length) throw new Error('No commands were given'); if (list.length > 500) throw new Error('Send at most 500 commands at a time');
   let nodes = start, selection: string[] | null = null; const results: unknown[] = [];
   const find = (v: unknown): Node[] => {
+    if (v === '*') return nodes; if (v === 'all' || v === 'selected') { const own = nodes.filter(n => n.name === v); if (own.length) throw new Error(`"${v}" is ambiguous: an object has that name. For that object use its id (${own.map(n => n.id).join(', ')})${v === 'all' ? '; for every object use "*"' : ''}`); }
     if (v === 'all') return nodes; if (v === 'selected') { const s = new Set(selection ?? selected), f = nodes.filter(n => s.has(n.id)); if (!f.length) throw new Error('Nothing is selected'); return f; }
     if (Array.isArray(v)) { const f = [...new Set(v.flatMap(find))]; if (!f.length) throw new Error('No objects were given'); return f; }
     if (typeof v !== 'string') throw new Error('Say which object with "target": an id or a name');
@@ -96,8 +111,8 @@ export function runCommands(start: Node[], input: unknown, selected: string[] = 
     if (!m.length) throw new Error(`There is no object "${v}". There are: ${nodes.slice(0, 30).map(n => n.name).join(', ') || 'none'}`); return m;
   };
   const open = (v: unknown) => { const f = find(v), l = f.find(n => n.locked); if (l) throw new Error(`"${l.name}" is locked. Unlock it with change, locked: false`); return f; };
-  const swap = (out: Node[]) => { const m = new Map(out.map(n => [n.id, n])); nodes = nodes.map(n => m.get(n.id) ?? n); return out.map(describe); };
-  const trade = (gone: Node[], put: Node[]) => { const g = new Set(gone); nodes = [...nodes.filter(n => !g.has(n)), ...put]; return put.map(describe); };
+  const swap = (out: Node[]) => { out.forEach(inReach); const m = new Map(out.map(n => [n.id, n])); nodes = nodes.map(n => m.get(n.id) ?? n); return out.map(describe); };
+  const trade = (gone: Node[], put: Node[]) => { put.forEach(inReach); const g = new Set(gone); nodes = [...nodes.filter(n => !g.has(n)), ...put]; return put.map(describe); };
   const centre = (f: Node[]) => { const b = boundsOf(f, WORLD); return b.min.map((v, i) => (v + b.max[i]) / 2) as Vec3; };
 
   const one = (c: Command): unknown => {
@@ -114,11 +129,11 @@ export function runCommands(start: Node[], input: unknown, selected: string[] = 
           const xs = o.flat().map(p => p[0]), ys = o.flat().map(p => p[1]), lo = (a: number[]) => a.reduce((x, y) => Math.min(x, y)), hi = (a: number[]) => a.reduce((x, y) => Math.max(x, y)), w = hi(xs) - lo(xs), d = hi(ys) - lo(ys); if (w < 0.01 || d < 0.01) throw new Error('That outline has no area');
           n = ops.createNode(SKETCH, WORLD, [lo(xs) + w / 2, lo(ys) + d / 2, 0], { size: [w, d, 5], params: { contours: o } });
         } else { if (c.outline !== undefined) throw new Error('"outline" is only for shape "sketch"'); n = ops.createNode(def); }
-        n = applyFields(n, c, true); const d = describe(n); nodes = [...nodes, n]; return d;
+        n = inReach(applyFields(n, c, true)); const d = describe(n); nodes = [...nodes, n]; return d;
       }
       case 'change': return swap((c.locked === false ? find(c.target) : open(c.target)).map(n => applyFields(n, c, false)));
       case 'move': { const by = vec(c.by, 'by') as Vec3; return swap(open(c.target).map(n => ops.translate(n, by))); }
-      case 'turn': { const f = open(c.target), a = axisOf(c.axis), p = centre(f); if (!isNum(c.degrees)) throw new Error('"degrees" must be a number'); return swap(f.map(n => ops.rotateAbout(n, ops.frameAxis(WORLD, a), ((c.degrees as number) * Math.PI) / 180, p))); }
+      case 'turn': { const f = open(c.target), a = axisOf(c.axis), p = ops.pivot(f); if (!isNum(c.degrees)) throw new Error('"degrees" must be a number'); return swap(f.map(n => ops.rotateAbout(n, ops.frameAxis(WORLD, a), ((c.degrees as number) * Math.PI) / 180, p))); }
       case 'group': {
         const f = open(c.targets), mode = c.mode ?? 'join'; if (f.length < 2) throw new Error('Group needs two or more objects'); if (mode !== 'join' && mode !== 'overlap') throw new Error('"mode" must be join or overlap');
         let g = mode === 'overlap' ? ops.group(f.map(n => ({ ...n, hole: false })), 'intersect') : ops.group(f); g = applyFields(g, { do: '', name: c.name, color: c.color }, false); return trade(f, [g])[0];
@@ -135,7 +150,7 @@ export function runCommands(start: Node[], input: unknown, selected: string[] = 
       case 'drop': return swap(open(c.target).map(n => ops.dropToPlane(n, WORLD)));
       default: { // measure
         const [a] = find(c.target); if (c.other === undefined) return describe(a); const [b] = find(c.other), A = worldSolid(a), B = worldSolid(b), I = A.intersect(B);
-        const v = I.volume(), ca = centre([a]), cb = centre([b]), gap = v > 1e-9 ? 0 : A.minGap(B, 10000); [A, B, I].forEach(m => m.delete());
+        const v = I.volume(), ca = centre([a]), cb = centre([b]), gap = v > 1e-9 ? 0 : minGap(A, B); [A, B, I].forEach(m => m.delete());
         return { overlap: v > 1e-6, overlap_mm3: r2(v), gap: r2(gap), centre_to_centre: cb.map((x, i) => r2(x - ca[i])) };
       }
     }

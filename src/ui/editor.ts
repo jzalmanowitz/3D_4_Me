@@ -1,5 +1,5 @@
-import { boundsOf } from '../core/engine';
-import { exportNodes, fromDoc, toDoc, type Format } from '../core/io';
+import { boundsOf, quickBoundsOf } from '../core/engine';
+import { fromDoc, toDoc, type Format } from '../core/io';
 import * as ops from '../core/ops';
 import { SHAPES, type ShapeDef } from '../core/shapes';
 import { uid, WORLD, type Node, type Vec3 } from '../core/types';
@@ -13,6 +13,7 @@ import { openShare } from './share';
 import { scripting } from './script';
 import { Store } from './store';
 import { Viewport } from './viewport';
+import * as work from './work';
 
 let palettePics: string[] | null = null, clipboard: Node[] = [];
 const sample = (d: ShapeDef): Node => ops.createNode(d);
@@ -25,10 +26,12 @@ export async function openEditor(root: HTMLElement, id: string): Promise<() => P
 
   /* ---- saving ---- */
   let dirty = false, saving: Promise<void> | null = null, timer = 0, stuck = false; const status = h('span', { class: 'status' }, 'Saved'), say = (t: string, bad = false) => { status.textContent = t; status.classList.toggle('bad', bad); };
+  // While a slow shape is still being built, save at once without a picture and add the picture afterwards.
+  let unseen = false; const picture = () => { if (view.pending) { unseen = true; return undefined; } unseen = false; return view.snapshot(); }; view.onBuilt = () => { if (unseen) { dirty = true; save(); } };
   const save = async (keepVersion = false): Promise<void> => {
     clearTimeout(timer); if (saving) { await saving; } if (!dirty || stuck) return; dirty = false; say('Saving…');
     saving = (async () => {
-      try { meta = await api.update('designs', id, { baseRev: meta.rev, doc: toDoc(store.nodes, store.settings), thumb: view.snapshot(), keepVersion }); if (!dirty) say('Saved'); }
+      try { meta = await api.update('designs', id, { baseRev: meta.rev, doc: toDoc(store.nodes, store.settings), thumb: picture(), keepVersion }); if (!dirty) say('Saved'); }
       catch (e) {
         dirty = true; if (e instanceof ApiError && e.status === 409) { stuck = true; say('Not saved', true); conflict(); } else { say(`Not saved: ${errorText(e)}`, true); timer = window.setTimeout(() => save(), 6000); }
       } finally { saving = null; }
@@ -36,7 +39,7 @@ export async function openEditor(root: HTMLElement, id: string): Promise<() => P
   };
   /** Show changes someone else saved, as long as there is nothing unsaved here to lose. */
   const catchUp = async () => {
-    const idle = () => !dirty && !saving && !stuck && !store.dragging && !document.querySelector('dialog[open]') && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? ''); if (document.hidden || !idle()) return;
+    const idle = () => !work.working() && !document.querySelector('.update') && !dirty && !saving && !stuck && !store.dragging && !document.querySelector('dialog[open]') && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? ''); if (document.hidden || !idle()) return;
     try { const m = await api.meta(id); if (m.rev <= meta.rev || !idle()) return; const d = await api.get('designs', id); if (d.rev <= meta.rev || !idle()) return; const x = fromDoc(d.doc), keep = store.selection; meta = d; store.load(x.nodes, x.settings); store.select(keep.filter(i => x.nodes.some(n => n.id === i))); title.textContent = d.name; toast('Updated with changes from another window'); } catch { /* offline: saving reports it */ }
   };
   const poll = window.setInterval(catchUp, 5000); addEventListener('focus', catchUp);
@@ -51,15 +54,15 @@ export async function openEditor(root: HTMLElement, id: string): Promise<() => P
   const add = (d: ShapeDef, at?: Vec3, hole = false) => {
     let p: Vec3 = at ?? [0, 0, 0];
     // On a chosen face, land where the user clicked. On the base plane, look for free space.
-    if (!at && store.frame === WORLD) for (let i = 0; i < 60; i++) { const a = i * 2.4, r = 6 * Math.sqrt(i) * 3; p = [Math.round(r * Math.cos(a)), Math.round(r * Math.sin(a)), 0]; const n = ops.createNode(d, store.frame, p), b = boundsOf([n], WORLD); if (!store.nodes.some(o => { const c = boundsOf([o], WORLD); return [0, 1, 2].every(k => c.min[k] < b.max[k] - 0.01 && c.max[k] > b.min[k] + 0.01); })) break; }
+    if (!at && store.frame === WORLD) for (let i = 0; i < 60; i++) { const a = i * 2.4, r = 6 * Math.sqrt(i) * 3; p = [Math.round(r * Math.cos(a)), Math.round(r * Math.sin(a)), 0]; const n = ops.createNode(d, store.frame, p), b = quickBoundsOf([n], WORLD); if (!store.nodes.some(o => { const c = quickBoundsOf([o], WORLD); return [0, 1, 2].every(k => c.min[k] < b.max[k] - 0.01 && c.max[k] > b.min[k] + 0.01); })) break; }
     put([ops.createNode(d, store.frame, p, hole ? { hole: true } : {})]);
   };
   const insert = (nodes: Node[]) => { const f = store.frame, moved = f === WORLD ? nodes : nodes.map(n => { const q = new QuaternionLike(f.quat); return { ...n, pos: ops.tidy(ops.fromFrame(f, n.pos)), quat: q.times(n.quat) }; }); put(moved.map(freshIds)); };
   const importFiles = async (files: File[]) => { const out: Node[] = []; for (const f of files) try { say('Importing…'); await new Promise(r => setTimeout(r, 30)); out.push(...(await importFile(f))); } catch (e) { fail(new Error(`${f.name}: ${errorText(e)}`)); } say(dirty ? 'Unsaved changes' : 'Saved'); if (out.length) { insert(out); view.fit(); } };
   const actions: Record<string, () => unknown> = {
     undo: () => store.undo(), redo: () => store.redo(),
-    group: () => { const s = need(2), g = ops.group(s), i = new Set(s.map(n => n.id)); store.commit([...store.nodes.filter(n => !i.has(n.id)), g], [g.id]); },
-    overlap: () => { const s = need(2), g = ops.group(s.map(n => ({ ...n, hole: false })), 'intersect'), i = new Set(s.map(n => n.id)); store.commit([...store.nodes.filter(n => !i.has(n.id)), g], [g.id]); },
+    group: async () => { const s = need(2), g = await work.group(s, 'union'), i = new Set(s.map(n => n.id)); store.commit([...store.nodes.filter(n => !i.has(n.id)), g], [g.id]); },
+    overlap: async () => { const s = need(2), g = await work.group(s.map(n => ({ ...n, hole: false })), 'intersect'), i = new Set(s.map(n => n.id)); store.commit([...store.nodes.filter(n => !i.has(n.id)), g], [g.id]); },
     ungroup: () => { const g = need(1).filter(n => n.kind === 'group'); if (!g.length) throw new Error('Select a group first'); const parts = g.flatMap(ops.ungroup), i = new Set(g.map(n => n.id)); store.commit([...store.nodes.filter(n => !i.has(n.id)), ...parts], parts.map(n => n.id)); },
     delete: () => { const i = new Set(movable().map(n => n.id)); if (i.size) store.commit(store.nodes.filter(n => !i.has(n.id)), []); },
     duplicate: () => { const s = need(1), again = lastDup && lastDup.ids.join() === s.map(n => n.id).join(), c = again ? ops.repeat(lastDup!.from, s) : s.map(ops.clone); put(c); lastDup = { from: s, ids: c.map(n => n.id) }; if (!again) toast('Copy made in place. Move it, then duplicate again to repeat the step.'); },
@@ -71,12 +74,13 @@ export async function openEditor(root: HTMLElement, id: string): Promise<() => P
     fit: () => view.fit(), home: () => view.home(), ortho: () => { view.toggleOrtho(); bar(); }, sketch: () => openSketch(c => insert([sketchNode(c)])), import: async () => importFiles(await pickFiles(MODEL_TYPES)),
     part: async () => { const s = store.selected; if (!s.length) return; const name = await ask('Save as part', s.length === 1 ? s[0].name : 'My part'); if (!name) return; const b = boundsOf(s, WORLD), c = [-(b.min[0] + b.max[0]) / 2, -(b.min[1] + b.max[1]) / 2, -b.min[2]] as Vec3, n = s.map(x => ops.translate({ ...x, locked: false }, c)); const cover = s.length === 1 ? s[0] : ops.group(s.map(x => ({ ...x }))); await api.create('parts', name, toDoc(n, store.settings), pictures([cover])[0]); toast(`Saved "${name}" to My parts`); showParts(); },
   };
-  const mirror = (axis: number) => { const s = need(1), b = boundsOf(s, store.frame), c = ops.fromFrame(store.frame, b.min.map((v, i) => (v + b.max[i]) / 2) as Vec3); store.replace(s.map(n => ops.mirror(n, store.frame, axis, c))); };
+  const mirror = async (axis: number) => { if (work.waiting(store.selected).length) await work.settle(store.selected); const s = need(1), b = boundsOf(s, store.frame), c = ops.fromFrame(store.frame, b.min.map((v, i) => (v + b.max[i]) / 2) as Vec3); store.replace(s.map(n => ops.mirror(n, store.frame, axis, c))); };
   const run = async (name: string) => {
-    try { const m = /^size:(\d):(.+)$/.exec(name); if (m) { const n = need(1)[0], size = [...n.size] as Vec3; size[+m[1]] = +m[2]; store.replace([ops.resize(n, size, [0, 0, 1])]); } else await actions[name]?.(); } catch (e) { fail(e); }
+    if (work.working()) return;
+    try { if (/^(drop|part)$/.test(name) && work.waiting(store.selected).length) await work.settle(store.selected); const m = /^size:(\d):(.+)$/.exec(name); if (m) { const n = need(1)[0], size = [...n.size] as Vec3; size[+m[1]] = +m[2]; store.replace([ops.resize(n, size, [0, 0, 1])]); } else await actions[name]?.(); } catch (e) { if (!(e instanceof work.Cancelled)) fail(e); }
   };
-  view.onDimension = (ax, v) => run(`size:${ax}:${v}`); view.onAlign = (ax, w) => { try { store.replace(ops.align(movable(), store.frame, ax, w)); } catch (e) { fail(e); } };
-  const exportAs = async (f: Format) => { const s = store.selected.length ? store.selected : store.nodes.filter(n => !n.hidden); try { say('Exporting…'); await new Promise(r => setTimeout(r, 30)); download(`${fileName(meta.name)}.${f}`, exportNodes(s, f)); if (s.some(n => n.hole)) toast('Loose holes were left out. Group a hole with a shape to cut it.'); } catch (e) { fail(e); } say(dirty ? 'Unsaved changes' : 'Saved'); };
+  view.onDimension = (ax, v) => run(`size:${ax}:${v}`); view.onAlign = async (ax, w) => { try { if (work.waiting(movable()).length) await work.settle(movable()); store.replace(ops.align(movable(), store.frame, ax, w)); } catch (e) { fail(e); } };
+  const exportAs = async (f: Format) => { const s = store.selected.length ? store.selected : store.nodes.filter(n => !n.hidden); try { say('Exporting…'); await new Promise(r => setTimeout(r, 30)); download(`${fileName(meta.name)}.${f}`, await work.exporting(s, f)); const left = store.nodes.filter(n => !n.hidden).length - store.selected.filter(n => !n.hidden).length; if (store.selected.length && left > 0) toast(`Exported only the ${s.length === 1 ? 'selected object' : `${s.length} selected objects`}. ${left} other${left === 1 ? ' was' : 's were'} left out.`); if (s.some(n => n.hole)) toast('Loose holes were left out. Group a hole with a shape to cut it.'); } catch (e) { if (!(e instanceof work.Cancelled)) fail(e); } say(dirty ? 'Unsaved changes' : 'Saved'); };
   const history = async () => {
     const v = await api.versions(id); const d = dialog('Earlier versions', [v.length ? h('ul', { class: 'versions' }, ...v.map(t => h('li', {}, new Date(t).toLocaleString(), h('button', { type: 'button', onclick: async () => { try { const x = fromDoc(await api.version(id, t)); store.setSettings(x.settings); store.commit(x.nodes, []); await save(true); d.close(); toast('Restored. Undo brings your latest work back.'); } catch (e) { fail(e); } } }, 'Restore')))) : h('p', {}, 'None yet. A copy is kept about every ten minutes while you work.')], [{ label: 'Close', primary: true }]);
   };
@@ -86,7 +90,8 @@ export async function openEditor(root: HTMLElement, id: string): Promise<() => P
   /* ---- layout ---- */
   const btn = (name: string, ic: string, label: string, keys = '') => h('button', { class: 'tool', 'data-act': name, title: keys ? `${label} (${keys})` : label, onclick: () => run(name) }, icon(ic), h('span', {}, label));
   const title = h('button', { class: 'title', title: 'Rename', onclick: async () => { const n = await ask('Rename design', meta.name); if (n) try { meta = { ...(await api.update('designs', id, { name: n })), rev: meta.rev }; title.textContent = meta.name; document.title = `${meta.name} · 3D_4_Me`; } catch (e) { fail(e); } } }, meta.name); document.title = `${meta.name} · 3D_4_Me`;
-  const exp = h('button', { class: 'primary', onclick: () => menu(exp, [{ label: store.selected.length ? 'Selection as STL (3D printing)' : 'STL (3D printing)', icon: 'download', run: () => exportAs('stl') }, { label: '3MF (with colours)', icon: 'download', run: () => exportAs('3mf') }, { label: 'OBJ', icon: 'download', run: () => exportAs('obj') }, { label: 'SVG of the bottom outline (laser)', icon: 'download', run: () => exportAs('svg') }, { label: '3D_4_Me design file', icon: 'download', run: () => download(`${fileName(meta.name)}.3d4me`, JSON.stringify(toDoc(store.nodes, store.settings))) }]) }, icon('download'), 'Export');
+  const only = (t: string) => (store.selected.length ? `Selection as ${t}` : t);
+  const exp = h('button', { class: 'primary', onclick: () => menu(exp, [{ label: only('STL (3D printing)'), icon: 'download', run: () => exportAs('stl') }, { label: only('3MF (with colours)'), icon: 'download', run: () => exportAs('3mf') }, { label: only('OBJ'), icon: 'download', run: () => exportAs('obj') }, { label: only('SVG of the bottom outline (laser)'), icon: 'download', run: () => exportAs('svg') }, { label: 'Whole design as a 3D_4_Me file', icon: 'download', run: () => download(`${fileName(meta.name)}.3d4me`, JSON.stringify(toDoc(store.nodes, store.settings))) }]) }, icon('download'), 'Export');
   const mir = h('button', { class: 'tool', 'data-act': 'mirror', title: 'Mirror (M)', onclick: () => menu(mir, ['Left to right', 'Front to back', 'Top to bottom'].map((label, i) => ({ label, icon: 'mirror', run: () => mirror(i) }))) }, icon('mirror'), h('span', {}, 'Mirror')); actions.mirror = () => mir.click();
   const more = h('button', { class: 'tool', title: 'More', 'aria-label': 'More', onclick: () => menu(more, [{ label: 'Share…', icon: 'people', run: () => openShare(id, m => { meta = { ...m, rev: meta.rev }; }) }, { label: 'Earlier versions', icon: 'history', run: history }, { label: 'Show hidden objects', icon: 'eye', run: actions.show }, { label: 'Light or dark', icon: 'moon', run: toggleTheme }, { label: 'Keyboard shortcuts', icon: 'help', run: help }]) }, icon('more'));
   const tools = h('div', { class: 'tools', role: 'toolbar', 'aria-label': 'Tools' }, btn('undo', 'undo', 'Undo', 'Ctrl+Z'), btn('redo', 'redo', 'Redo', 'Ctrl+Y'), h('hr'), btn('duplicate', 'copy', 'Duplicate', 'Ctrl+D'), btn('delete', 'trash', 'Delete', 'Del'), h('hr'), btn('group', 'group', 'Group', 'Ctrl+G'), btn('ungroup', 'ungroup', 'Ungroup', 'Ctrl+Shift+G'), btn('overlap', 'overlap', 'Overlap'), h('hr'), btn('align', 'align', 'Align', 'L'), mir, btn('drop', 'drop', 'Drop', 'D'), h('hr'), btn('plane', 'plane', 'Workplane', 'W'), btn('measure', 'measure', 'Measure', 'R'), btn('commands', 'prompt', 'Commands', 'K'));
@@ -104,7 +109,7 @@ export async function openEditor(root: HTMLElement, id: string): Promise<() => P
   // Detailed shapes come with a saved picture (public/shapes). If one is missing it is drawn here, a little later.
   SHAPES.forEach(d => { if (!d.family) return; const img = grid.querySelector<HTMLImageElement>(`.shape[title="${d.label}"] img`)!; img.onerror = () => { img.onerror = null; setTimeout(() => { try { img.src = pictures([sample(d)])[0]; } catch { /* the label is enough */ } }, 400); }; });
   const showParts = async () => {
-    try { const list = await api.list('parts'); partsBox.replaceChildren(...(list.length ? list.map(m => tile(m.name, api.thumb('parts', m), async at => { const d = fromDoc((await api.get('parts', m.id)).doc); insert(d.nodes.map(n => ops.translate(n, at ?? [0, 0, 0]))); }, h('button', { class: 'ghost x', 'aria-label': `Delete ${m.name}`, onclick: async () => { if (await confirmBox('Delete part?', `"${m.name}" will be removed from My parts. Designs that use it are not affected.`, 'Delete')) { await api.remove('parts', m.id).catch(fail); showParts(); } } }, '×'))) : [h('p', { class: 'hint' }, 'Select something in your design and choose "Save as part" to reuse it here.')])); } catch (e) { fail(e); }
+    try { const list = await api.list('parts'); partsBox.replaceChildren(...(list.length ? list.map(m => tile(m.name, api.thumb('parts', m), async at => { const d = fromDoc((await api.get('parts', m.id)).doc); insert(d.nodes.map(n => ({ ...ops.translate(n, at ?? [0, 0, 0]), ...(d.nodes.length === 1 ? { name: m.name } : {}) }))); }, h('button', { class: 'ghost x', 'aria-label': `Delete ${m.name}`, onclick: async () => { if (await confirmBox('Delete part?', `"${m.name}" will be removed from My parts. Designs that use it are not affected.`, 'Delete')) { await api.remove('parts', m.id).catch(fail); showParts(); } } }, '×'))) : [h('p', { class: 'hint' }, 'Select something in your design and choose "Save as part" to reuse it here.')])); } catch (e) { fail(e); }
   };
   const palette = h('aside', { class: 'panel palette', 'aria-label': 'Shapes' }, tabs, h('div', { class: 'row' }, h('button', { onclick: () => run('sketch') }, icon('pen'), 'Draw'), h('button', { onclick: () => run('import') }, icon('upload'), 'Import')), grid, partsBox);
   const persp = h('button', { title: 'Perspective or flat view (O)', onclick: () => run('ortho') }, icon('persp'), h('span', {}, 'Perspective')), cam = h('div', { class: 'cam' }, h('button', { title: 'Home view', 'aria-label': 'Home view', onclick: () => run('home') }, icon('home')), h('button', { title: 'Zoom to fit (F)', 'aria-label': 'Zoom to fit', onclick: () => run('fit') }, icon('fit')), persp); view.el.append(cam, versionTag());
@@ -117,7 +122,7 @@ export async function openEditor(root: HTMLElement, id: string): Promise<() => P
   const nudge = (e: KeyboardEvent) => { const s = movable(); if (!s.length) return false; const k = (store.settings.snap || 0.1) * (e.shiftKey ? 10 : 1), c = e.ctrlKey || e.metaKey, d: Record<string, Vec3> = { ArrowLeft: [-k, 0, 0], ArrowRight: [k, 0, 0], ArrowUp: c ? [0, 0, k] : [0, k, 0], ArrowDown: c ? [0, 0, -k] : [0, -k, 0] }; if (!d[e.key]) return false; store.replace(s.map(n => ops.translateIn(n, store.frame, d[e.key]))); return true; };
   const CTRL: Record<string, string> = { z: 'undo', y: 'redo', d: 'duplicate', g: 'group', a: 'all', c: 'copy', x: 'cut', v: 'paste', l: 'lock', h: 'hide' }, PLAIN: Record<string, string> = { Delete: 'delete', Backspace: 'delete', Escape: 'none', h: 'hole', s: 'solid', d: 'drop', w: 'plane', r: 'measure', l: 'align', m: 'mirror', f: 'fit', o: 'ortho', k: 'commands', '?': 'help' }; actions.help = () => help();
   const onKey = (e: KeyboardEvent) => {
-    const t = e.target as HTMLElement; if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || document.querySelector('dialog[open]')) return; if (nudge(e)) return e.preventDefault(); const c = e.ctrlKey || e.metaKey, k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (c && k === 's') { e.preventDefault(); save(); return; }
+    const t = e.target as HTMLElement; if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || work.working() || document.querySelector('dialog[open]')) return; if (nudge(e)) return e.preventDefault(); const c = e.ctrlKey || e.metaKey, k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (c && k === 's') { e.preventDefault(); save(); return; }
     const a = c ? (k === 'g' && e.shiftKey ? 'ungroup' : k === 'z' && e.shiftKey ? 'redo' : CTRL[k]) : PLAIN[k]; if (a) { e.preventDefault(); run(a); }
   };
   const over = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); }, dropped = (e: DragEvent) => { if (e.dataTransfer?.files.length) { e.preventDefault(); importFiles([...e.dataTransfer.files]); } }, leave = (e: BeforeUnloadEvent) => { if (dirty) { save(); e.preventDefault(); } };

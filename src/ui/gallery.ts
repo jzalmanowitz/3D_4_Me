@@ -10,6 +10,7 @@ import { pictures } from './render';
 import { group } from '../core/ops';
 
 const ago = (t: number) => { const s = (Date.now() - t) / 1000, f = new Intl.RelativeTimeFormat('en', { numeric: 'auto' }); return s < 60 ? 'just now' : s < 3600 ? f.format(-Math.round(s / 60), 'minute') : s < 86400 ? f.format(-Math.round(s / 3600), 'hour') : s < 2592000 ? f.format(-Math.round(s / 86400), 'day') : new Date(t).toLocaleDateString(); };
+const readDesign = (text: string): Doc => { try { return JSON.parse(text); } catch { throw new Error('This design file is damaged or incomplete, so it could not be opened. Try another copy of it'); } };
 export async function openGallery(root: HTMLElement, hasPassword: boolean, person: Person, leave: () => void): Promise<() => Promise<void>> {
   document.title = '3D_4_Me'; const names = new Map((await api.people()).map(p => [p.id, p.name])), mine = (m: Meta) => m.owner === person.id; let all = await api.list('designs'), trash = false; const grid = h('div', { class: 'cards' }), sharedGrid = h('div', { class: 'cards' }), sharedBox = h('section', { class: 'sharedbox' }, h('h2', {}, 'Shared with you'), sharedGrid), search = h('input', { type: 'search', placeholder: 'Search designs', 'aria-label': 'Search designs' }), title = `${person.name}’s designs`, head = h('h1', {}, title);
   const refresh = async () => { all = await api.list('designs'); draw(); }, go = (m: Meta) => { location.hash = `#/d/${m.id}`; }, blank = (): Doc => toDoc([], DEFAULT_SETTINGS);
@@ -17,8 +18,8 @@ export async function openGallery(root: HTMLElement, hasPassword: boolean, perso
     let n = 0; const made: Meta[] = [], one = async (name: string, d: Doc) => { fromDoc(d); made.push(await api.create('designs', name, d, coverOf(d))); n++; };
     for (const f of files) try {
       const name = f.name.replace(/\.[^.]+$/, '');
-      if (/\.zip$/i.test(f.name)) for (const [k, v] of Object.entries(unzipSync(new Uint8Array(await f.arrayBuffer()), { filter: x => x.name.endsWith('.3d4me') }))) await one(k.replace(/^.*\//, '').replace(/( \[[0-9a-f]+\])?\.3d4me$/, ''), JSON.parse(strFromU8(v)));
-      else if (/\.(3d4me|json)$/i.test(f.name)) await one(name, JSON.parse(await f.text())); else await one(name, toDoc(await importFile(f), DEFAULT_SETTINGS));
+      if (/\.zip$/i.test(f.name)) for (const [k, v] of Object.entries(unzipSync(new Uint8Array(await f.arrayBuffer()), { filter: x => x.name.endsWith('.3d4me') }))) await one(k.replace(/^.*\//, '').replace(/( \[[0-9a-f]+\])?\.3d4me$/, ''), readDesign(strFromU8(v)));
+      else if (/\.(3d4me|json)$/i.test(f.name)) await one(name, readDesign(await f.text())); else await one(name, toDoc(await importFile(f), DEFAULT_SETTINGS));
     } catch (e) { fail(new Error(`${f.name}: ${errorText(e)}`)); }
     if (n === 1 && files.length === 1) go(made[0]); else if (n) { toast(`Added ${n} designs`); refresh(); }
   };

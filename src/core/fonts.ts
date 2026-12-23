@@ -5,6 +5,9 @@ export const FONT_NAMES = ['Rubik Bold', 'Rubik', 'Bitter Bold', 'Pacifico', 'Ba
 const fonts = new Map<string, Font>();
 export const registerFont = (name: string, data: ArrayBuffer) => { fonts.set(name, parse(data)); };
 
+export const MAX_TEXT = 500;
+/** Characters this font has no drawing for. */
+export function missingChars(text: string, fontName: string): string[] { const f = fonts.get(fontName) ?? fonts.values().next().value; return f ? [...new Set(text)].filter(c => c.trim() && !f.charToGlyph(c).index) : []; }
 /** Text as closed outlines, with curves flattened. Y points up. */
 export function textContours(text: string, fontName: string, spacing: number): [number, number][][] {
   const font = fonts.get(fontName) ?? fonts.values().next().value;

@@ -3,11 +3,13 @@ export interface Meta { id: string; name: string; created: number; updated: numb
 export interface Person { id: string; name: string; color: string; shape: string; designs?: number }
 /** Who is designing in this tab. Forgotten when the browser closes, so shared computers ask again. */
 export const me = { get id() { return sessionStorage.getItem('person') ?? undefined; }, set(id: string | null) { if (id) sessionStorage.setItem('person', id); else sessionStorage.removeItem('person'); } };
+declare const __APP_VERSION__: string;
 export class ApiError extends Error { constructor(public status: number, msg: string) { super(msg); } }
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   let r: Response;
   try { r = await fetch(`/api/${path}`, { method, headers: { 'X-3D4Me': '1', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }); }
   catch { throw new ApiError(0, 'The server cannot be reached'); }
+  const live = r.headers.get('X-App-Version'); if (live && live !== __APP_VERSION__) dispatchEvent(new Event('newversion'));
   const d = await r.json().catch(() => ({}));
   if (r.status === 401 && path !== 'login') dispatchEvent(new Event('signedout'));
   if (!r.ok) throw new ApiError(r.status, d.error ?? `The server answered ${r.status}`);

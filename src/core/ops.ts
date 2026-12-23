@@ -1,5 +1,6 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import { bounds, boundsOf, GeometryError, localSolid, meshStore, nodeMatrix, session, surfaceFrom, wasm, worldSolid } from './engine';
+import { bounds, boundsOf, GeometryError, localSolid, meshStore, nodeMatrix, session, surfaceFrom, wasm, worldSolid, regroup } from './engine';
+import { textContours } from './fonts';
 import { defaultParams, shapeDef, type ShapeDef } from './shapes';
 import { uid, WORLD, type Frame, type MeshData, type Node, type Params, type Quat, type Vec3 } from './types';
 
@@ -20,10 +21,10 @@ export function createNode(def: ShapeDef, frame: Frame = WORLD, at: Vec3 = [0, 0
 }
 /** Keep letter proportions: width follows the text at the current letter height. */
 function naturalSize(n: Node, size: Vec3): Vec3 {
-  const raw = shapeDef(n.kind)!.build(wasm(), n.params, size);
-  const empty = raw.isEmpty(), b = raw.boundingBox(); raw.delete();
-  if (empty) throw new GeometryError('Type at least one character');
-  return tidy([(size[1] * (b.max[0] - b.min[0])) / (b.max[1] - b.min[1]), size[1], size[2]]);
+  const lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+  for (const c of textContours(String(n.params.text ?? ''), String(n.params.font), typeof n.params.spacing === 'number' ? n.params.spacing : 0)) for (const p of c) for (const i of [0, 1]) { lo[i] = Math.min(lo[i], p[i]); hi[i] = Math.max(hi[i], p[i]); }
+  if (!(hi[0] > lo[0] && hi[1] > lo[1])) throw new GeometryError('Type at least one character');
+  return tidy([(size[1] * (hi[0] - lo[0])) / (hi[1] - lo[1]), size[1], size[2]]);
 }
 /** Let the shape have its say about a new size (threads must stay true, for example). */
 export function sized(n: Node, size: Vec3, changed: string[] | null): Vec3 { const d = shapeDef(n.kind); return d?.natural ? tidy(d.natural(wasm(), n.params, size, changed)) : size; }
@@ -50,6 +51,8 @@ export function meshNode(d: MeshData, name: string, color = '#7a86d6', hole = fa
 
 export const translate = (n: Node, d: Vec3): Node => ({ ...n, pos: tidy(n.pos.map((v, i) => v + d[i]) as Vec3) });
 export const translateIn = (n: Node, f: Frame, d: Vec3) => translate(n, v3(V(d).applyQuaternion(Q(f.quat))));
+/** Where a selection turns. Unlike the middle of its bounds, this point stays put while things turn, so turning back really goes back. */
+export const pivot = (nodes: Node[]): Vec3 => [0, 1, 2].map(i => nodes.reduce((s, n) => s + n.pos[i], 0) / nodes.length) as Vec3;
 export function rotateAbout(n: Node, axis: Vector3, angle: number, centre: Vec3): Node {
   const q = new Quaternion().setFromAxisAngle(axis, angle), c = V(centre);
   return { ...n, pos: tidy(v3(V(n.pos).sub(c).applyQuaternion(q).add(c))), quat: q4(q.multiply(Q(n.quat)).normalize()) };
@@ -88,7 +91,8 @@ export function group(nodes: Node[], op: 'union' | 'intersect' = 'union'): Node 
   const b = session(() => { const m = localSolid(probe); return m.isEmpty() ? null : m.boundingBox(); });
   if (!b) throw new GeometryError(op === 'intersect' ? 'Those shapes do not overlap, so nothing would be left' : 'The holes remove everything, so nothing would be left');
   const c = b.min.map((v, i) => (v + b.max[i]) / 2) as Vec3, size = b.min.map((v, i) => b.max[i] - v) as Vec3;
-  return { ...probe, pos: c, size, baseSize: size, children: kids.map(k => ({ ...k, pos: k.pos.map((v, i) => v - c[i]) as Vec3 })) };
+  const out: Node = { ...probe, pos: c, size, baseSize: size, children: kids.map(k => ({ ...k, pos: k.pos.map((v, i) => v - c[i]) as Vec3 })) };
+  regroup(probe, out, c.map(v => -v) as Vec3); return out;
 }
 
 /** Undo a group, carrying any resize, rotation or mirror of the group over to its parts. */

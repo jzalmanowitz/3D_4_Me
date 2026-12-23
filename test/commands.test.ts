@@ -21,6 +21,10 @@ describe('commands', () => {
     const n = run([{ do: 'add', shape: 'box', name: 'a' }, { do: 'add', shape: 'box', name: 'b', at: [25, 0] }, { do: 'add', shape: 'box', name: 'c', at: [10, 0] }]).nodes;
     expect(last(run({ do: 'measure', target: 'a', other: 'b' }, n))).toMatchObject({ overlap: false, gap: 5, centre_to_centre: [25, 0, 0] }); expect(last(run({ do: 'measure', target: 'a', other: 'c' }, n))).toMatchObject({ overlap: true, overlap_mm3: 4000 });
   });
+  it('measures threads quickly, near and far', () => {
+    const std = { std: 'Metric (straight)', metric: 'M20' }, n = run([{ do: 'add', shape: 'malethread', name: 'bolt', params: std }, { do: 'add', shape: 'femalethread', name: 'nut', params: std, at: [500, 0] }]).nodes, t = performance.now(), far = last(run({ do: 'measure', target: 'bolt', other: 'nut' }, n)).gap;
+    expect(far).toBeGreaterThan(460); expect(far).toBeLessThan(475); expect(last(run([{ do: 'move', target: 'nut', by: [-460, 0, 0] }, { do: 'measure', target: 'bolt', other: 'nut' }], n)).gap).toBeLessThan(15); expect(performance.now() - t).toBeLessThan(4000);
+  });
   it('explains mistakes and changes nothing', () => {
     const n = run([{ do: 'add', shape: 'box', name: 'a' }, { do: 'add', shape: 'box', name: 'a' }, { do: 'add', shape: 'box', name: 'L', locked: true }]).nodes, bad = (c: unknown, m: RegExp) => expect(() => run(c, n)).toThrow(m);
     bad([{ do: 'delete', target: 'all' }], /locked/); bad([{ do: 'add', shape: 'cone' }, { do: 'zap' }], /Command 2 \(zap\).*Unknown command.*Nothing was changed/); bad({ do: 'move', target: 'a', by: [1, 0, 0] }, /2 objects are called/); bad({ do: 'move', target: 'q', by: [1, 0, 0] }, /no object "q"/);

@@ -51,24 +51,16 @@ export const nodeMatrix = (n: { pos: Vec3; quat: number[] }) =>
   new Matrix4().compose(new Vector3(...n.pos), new Quaternion(...(n.quat as [number, number, number, number])), new Vector3(1, 1, 1));
 const place = (m: Manifold, n: Node) => m.transform(nodeMatrix(n).elements as never);
 
-/** The node's solid, centred on its own origin, before rotation and position. Owned by the cache. */
-export function localSolid(n: Node): Manifold {
-  if (n.texture) {
-    const plain: Node = { ...n, texture: undefined }, shape = n.kind === 'group' ? `g${idOf(n.children!)}|${n.op}` : n.kind === 'mesh' ? n.mesh : JSON.stringify(n.params);
-    return cached(`tex|${n.kind}|${shape}|${n.size}|${!!n.flip}|${JSON.stringify(n.texture)}`, () => { try { return applyTexture(M, localSolid(plain), n.texture!, n.size, n.kind); } catch (e) { throw new GeometryError(`The surface pattern could not be made on "${n.name}" (${e instanceof Error ? e.message : e})`); } });
-  }
-  const f = n.flip ? 'f' : '';
-  if (n.kind === 'group') {
-    const key = `g${idOf(n.children!)}|${n.op}|${n.multicolor}`;
-    const base = cached(key, () => combine(n.children!, n.op ?? 'union', !!n.multicolor));
-    return cached(`${key}|${n.size}|${f}`, () => {
-      const s = n.size.map((v, i) => v / n.baseSize![i]) as Vec3;
-      if (n.flip) s[0] = -s[0];
-      return base.scale(s);
-    });
-  }
-  const params = n.kind === 'mesh' ? n.mesh : JSON.stringify(n.params);
-  return cached(`${n.kind}|${n.size}|${f}|${params}`, () => {
+/** Cache key of a node's solid before mirroring. Groups are kept at their original size and stretched afterwards. */
+export function baseKey(n: Node): string {
+  if (n.texture) return `tex|${n.kind}|${n.kind === 'group' ? `g${idOf(n.children!)}|${n.op}` : n.kind === 'mesh' ? n.mesh : JSON.stringify(n.params)}|${n.size}|${JSON.stringify(n.texture)}`;
+  return n.kind === 'group' ? `g${idOf(n.children!)}|${n.op}` : `${n.kind}|${n.size}|${n.kind === 'mesh' ? n.mesh : JSON.stringify(n.params)}`;
+}
+function baseSolid(n: Node): Manifold {
+  const key = baseKey(n);
+  if (n.texture) return cached(key, () => { try { return applyTexture(M, localSolid({ ...n, texture: undefined, flip: false }), n.texture!, n.size, n.kind); } catch (e) { throw new GeometryError(`The surface pattern could not be made on "${n.name}" (${e instanceof Error ? e.message : e})`); } });
+  if (n.kind === 'group') return cached(key, () => combine(n.children!, n.op ?? 'union'));
+  return cached(key, () => {
     let raw: Manifold;
     if (n.kind === 'mesh') {
       const d = meshStore.get(n.mesh!);
@@ -76,13 +68,43 @@ export function localSolid(n: Node): Manifold {
       raw = new M.Manifold(new M.Mesh({ numProp: 3, vertProperties: d.v, triVerts: d.t }));
     } else {
       const def = shapeDef(n.kind);
-      if (!def) throw new GeometryError(`Unknown shape: ${n.kind}`);
+      if (!def) throw new GeometryError(`"${n.name}" uses a shape this version does not know (${n.kind}). Refresh the page to get the newest version`);
       raw = def.build(M, n.params, n.size);
     }
-    let out = fit(raw, n.size); raw.delete();
-    if (n.flip) { const o = out; out = o.mirror([1, 0, 0]); o.delete(); }
-    return out;
+    const out = fit(raw, n.size); raw.delete(); return out;
   });
+}
+/** The node's solid, centred on its own origin, before rotation and position. Owned by the cache. */
+export function localSolid(n: Node): Manifold {
+  const base = baseSolid(n), scaled = n.kind === 'group' && !n.texture; if (!scaled && !n.flip) return base;
+  return cached(`${baseKey(n)}|as|${scaled ? n.size : ''}|${n.flip ? 'f' : ''}`, () => {
+    const k = (scaled ? n.size.map((v, i) => v / n.baseSize![i]) : [1, 1, 1]) as Vec3; if (n.flip) k[0] = -k[0]; return base.scale(k);
+  });
+}
+/** Reuse a finished group after its parts were all moved by the same amount. */
+export function regroup(from: Node, to: Node, by: Vec3) { const m = baseSolid(from); cached(baseKey(to), () => m.translate(by)); }
+
+/* ---- working in the background: see remote.ts ---- */
+export const isReady = (n: Node) => cache.has(baseKey(n));
+/** Would building this be noticeable? */
+export const isSlow = (n: Node): boolean => !!n.texture || n.kind === 'group' || shapeDef(n.kind)?.family === 'Organic' || (n.kind === 'text' && String(n.params.text).length > 40);
+export const triangles = (n: Node) => (isReady(n) ? baseSolid(n).numTri() : Infinity);
+export interface Packed { v: Float32Array; t: Uint32Array; from: Uint32Array; to: Uint32Array; runs: Uint32Array; ids: Uint32Array; faces: Uint32Array; colors: (string | null | undefined)[]; numProp: number }
+/** A finished solid as plain arrays that can be sent to another thread. */
+export function pack(n: Node): Packed {
+  return session(() => {
+    const g = baseSolid(n).getMesh(), seen = new Map<number, number>(), colors: Packed['colors'] = [];
+    const ids = Uint32Array.from(g.runOriginalID, id => { let i = seen.get(id); if (i === undefined) { seen.set(id, (i = seen.size)); colors.push(surfaceColor.get(id)); } return i; });
+    return { v: g.vertProperties.slice(), t: g.triVerts.slice(), from: g.mergeFromVert.slice(), to: g.mergeToVert.slice(), runs: g.runIndex.slice(), ids, faces: g.faceID.slice(), colors, numProp: g.numProp };
+  });
+}
+export function adopt(n: Node, p: Packed) {
+  if (isReady(n)) return;
+  session(() => cached(baseKey(n), () => {
+    const first = M.Manifold.reserveIDs(Math.max(1, p.colors.length)); p.colors.forEach((c, i) => { if (c !== undefined) surfaceColor.set(first + i, c); });
+    const m = new M.Manifold(new M.Mesh({ numProp: p.numProp, vertProperties: p.v, triVerts: p.t, mergeFromVert: p.from, mergeToVert: p.to, runIndex: p.runs, runOriginalID: p.ids.map(i => i + first), faceID: p.faces }));
+    if (String(m.status()) !== 'NoError') { m.delete(); throw new GeometryError(`"${n.name}" could not be built`); } return m;
+  }));
 }
 
 /** A placed copy that remembers its colour through later cuts. Caller deletes. */
@@ -94,7 +116,7 @@ function tagged(n: Node, asHole: boolean): Manifold {
   const r = place(o, n); o.delete(); return r;
 }
 
-function combine(children: Node[], op: 'union' | 'intersect', _multi: boolean): Manifold {
+function combine(children: Node[], op: 'union' | 'intersect'): Manifold {
   let solids = children.filter(c => !c.hole), holes = children.filter(c => c.hole);
   if (!solids.length) { solids = holes; holes = []; }
   const a = solids.map(c => tagged(c, false)), b = holes.map(c => tagged(c, true));
@@ -125,9 +147,16 @@ export function bounds(n: Node, frame: Frame): Box3 {
   }
   return b;
 }
-export function boundsOf(nodes: Node[], frame: Frame): Box3 {
+/** Bounds good enough to place handles, without waiting for a slow shape that is still being built. */
+export function quickBounds(n: Node, frame: Frame): Box3 {
+  if (isReady(n) || !isSlow(n)) return bounds(n, frame);
+  const e = nodeMatrix(frame).invert().multiply(nodeMatrix(n)).elements, half = [0, 1, 2].map(r => [0, 1, 2].reduce((s, c) => s + (Math.abs(e[c * 4 + r]) * n.size[c]) / 2, 0));
+  return { min: half.map((h, r) => e[12 + r] - h) as Vec3, max: half.map((h, r) => e[12 + r] + h) as Vec3 };
+}
+export const quickBoundsOf = (nodes: Node[], frame: Frame) => boundsOf(nodes, frame, quickBounds);
+export function boundsOf(nodes: Node[], frame: Frame, each = bounds): Box3 {
   const r: Box3 = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
-  for (const n of nodes) { const b = bounds(n, frame); for (let i = 0; i < 3; i++) { r.min[i] = Math.min(r.min[i], b.min[i]); r.max[i] = Math.max(r.max[i], b.max[i]); } }
+  for (const n of nodes) { const b = each(n, frame); for (let i = 0; i < 3; i++) { r.min[i] = Math.min(r.min[i], b.min[i]); r.max[i] = Math.max(r.max[i], b.max[i]); } }
   return r;
 }
 

@@ -1,14 +1,15 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { bounds, boundsOf } from '../core/engine';
+import { isReady, isSlow, quickBounds as bounds, quickBoundsOf as boundsOf } from '../core/engine';
 import * as ops from '../core/ops';
 import { WORLD, type Node, type Vec3 } from '../core/types';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { applyTransform, buildGeometry, geometryKey, holeMaterial, lamps, solidMaterial } from './render';
 import type { Store } from './store';
 import { fail, h } from './dom';
+import { Cancelled, prepare } from './work';
 
-interface Item { mesh: THREE.Mesh; edges: THREE.LineSegments | null; key: string; look: string }
+interface Item { mesh: THREE.Mesh; edges: THREE.LineSegments | null; key: string; look: string; size: Vec3 }
 interface Hit { id: string; point: THREE.Vector3; normal: THREE.Vector3 }
 export type Mode = 'select' | 'plane' | 'measure' | 'align';
 const EDGE_LIMIT = 60000, V = (v: Vec3) => new THREE.Vector3(...v), arr = (v: THREE.Vector3): Vec3 => [v.x, v.y, v.z];
@@ -48,6 +49,14 @@ export class Viewport {
   }
   dispose() { this.alive = false; this.ro.disconnect(); this.controls.dispose(); this.room?.dispose(); removeEventListener('themechange', this.theme); for (const i of this.items.values()) this.drop(i); this.renderer.dispose(); this.renderer.forceContextLoss(); }
   invalidate() { this.dirty = true; }
+  /* Slow shapes are built by the worker. Until one is ready its old shape stays, stretched to the new size. */
+  private failed = new Set<string>(); private wanted: Node[] = []; private building = false; onBuilt = () => {};
+  get pending() { return this.building || this.wanted.length > 0; }
+  private async build() {
+    if (this.building) return; this.building = true;
+    try { while (this.wanted.length && this.alive) { const batch = this.wanted.slice(0, 1); await prepare(batch).catch(e => { if (e instanceof Cancelled) return; this.failed.add(geometryKey(batch[0])); if (this.alive) fail(e); }); if (this.alive) this.store.touch(); } } finally { this.building = false; }
+    if (this.alive) this.onBuilt();
+  }
   private theme = () => { this.scene.background = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue('--stage').trim() || '#e9eeec'); this.gridKey = ''; this.sync(); };
   private resize() { const w = this.el.clientWidth || 1, hh = this.el.clientHeight || 1; this.renderer.setSize(w, hh); this.persp.aspect = w / hh; this.persp.updateProjectionMatrix(); this.fitOrtho(); this.draw(); }
   private fitOrtho() { const d = this.camera.position.distanceTo(this.controls.target), hh = d * Math.tan((this.persp.fov * Math.PI) / 360), w = hh * this.persp.aspect; Object.assign(this.ortho, { left: -w, right: w, top: hh, bottom: -hh }); this.ortho.updateProjectionMatrix(); }
@@ -55,21 +64,23 @@ export class Viewport {
   /* ---- scene ---- */
   private drop(i: Item) { this.group.remove(i.mesh); i.mesh.geometry.dispose(); (i.mesh.material as THREE.Material).dispose(); if (i.edges) { i.edges.geometry.dispose(); (i.edges.material as THREE.Material).dispose(); } }
   sync() {
-    const seen = new Set<string>(), sel = new Set(this.store.selection);
+    const seen = new Set<string>(), sel = new Set(this.store.selection), wanted: Node[] = [];
     for (const n of this.store.nodes) {
       seen.add(n.id); let it = this.items.get(n.id); const key = geometryKey(n), look = `${n.color}|${n.hole}|${n.multicolor}|${n.finish}`;
-      if (!it || it.key !== key || it.look !== look) {
+      const shape: Node = { ...n, flip: false }, bad = this.failed.has(key), wait = it?.key !== key && !bad && isSlow(shape) && !isReady(shape); if (wait) wanted.push(shape);
+      if (!it || (it.key !== key && !wait && !bad) || it.look !== look) {
         try {
-          const geo = it && it.key === key ? it.mesh.geometry.clone() : buildGeometry(n), mesh = new THREE.Mesh(geo, n.hole ? holeMaterial() : solidMaterial(n)); mesh.userData.id = n.id; mesh.castShadow = !n.hole && n.finish !== 'Glass'; mesh.receiveShadow = !n.hole;
+          const keep = it && (it.key === key || wait || bad), geo = keep ? it!.mesh.geometry.clone() : wait || bad ? new THREE.BoxGeometry(1, 1, 1).toNonIndexed() : buildGeometry(n), mesh = new THREE.Mesh(geo, n.hole ? holeMaterial() : solidMaterial(n)); mesh.userData.id = n.id; mesh.castShadow = !n.hole && n.finish !== 'Glass'; mesh.receiveShadow = !n.hole;
           const edges = !n.texture && geo.attributes.position.count / 3 < EDGE_LIMIT ? new THREE.LineSegments(new THREE.EdgesGeometry(geo, 32), new THREE.LineBasicMaterial({ transparent: true })) : null; if (edges) mesh.add(edges);
-          if (it) this.drop(it); it = { mesh, edges, key, look }; this.items.set(n.id, it); this.group.add(mesh);
-        } catch (e) { fail(e); continue; }
+          if (it) this.drop(it); it = { mesh, edges, key: keep ? it!.key : wait || bad ? '' : key, look, size: keep ? it!.size : wait || bad ? [1, 1, 1] : n.kind === 'group' && !n.texture ? n.baseSize! : n.size }; if (!it.key) (mesh.material as THREE.MeshStandardMaterial).setValues({ transparent: true, opacity: 0.25, vertexColors: false }); this.items.set(n.id, it); this.group.add(mesh);
+        } catch (e) { this.failed.add(key); fail(e); continue; }
       }
-      applyTransform(it.mesh, n); it.mesh.visible = !n.hidden; it.mesh.renderOrder = n.hole ? 2 : n.finish === 'Glass' ? 1 : 0;
+      applyTransform(it.mesh, n); if (it.key !== key) { it.mesh.scale.set(n.size[0] / it.size[0], n.size[1] / it.size[1], n.size[2] / it.size[2]); if (n.flip) it.mesh.scale.x *= -1; } it.mesh.visible = !n.hidden; it.mesh.renderOrder = n.hole ? 2 : n.finish === 'Glass' ? 1 : 0;
       const on = sel.has(n.id); if (it.edges) { const m = it.edges.material as THREE.LineBasicMaterial; m.color.set(on ? '#0f8b8d' : '#10222a'); m.opacity = on ? 1 : 0.32; }
       const mat = it.mesh.material as THREE.MeshStandardMaterial; mat.emissive.set(on ? '#0f8b8d' : '#000000'); mat.emissiveIntensity = on ? 0.16 : 0;
     }
     for (const [id, i] of this.items) if (!seen.has(id)) { this.drop(i); this.items.delete(id); }
+    this.wanted = wanted; if (wanted.length) void this.build();
     this.relight(); this.buildGrid(); this.buildHandles(); this.invalidate();
   }
   private buildGrid() {
@@ -130,16 +141,20 @@ export class Viewport {
   }
 
   /* ---- gestures ---- */
+  private replaying = false; private touch: PointerEvent | null = null; private before: string[] = []; private stopDrag = () => {};
   private drag(e: PointerEvent, move: (e: PointerEvent) => void, end: (e: PointerEvent, cancelled: boolean) => void) {
-    const t = e.target as HTMLElement; t.setPointerCapture(e.pointerId); this.busy = true; this.controls.enabled = false;
-    const mv = (x: PointerEvent) => { if (x.pointerId === e.pointerId) try { move(x); } catch (err) { fail(err); } };
-    const done = (x: PointerEvent, c: boolean) => { t.removeEventListener('pointermove', mv); t.removeEventListener('pointerup', up); t.removeEventListener('pointercancel', cancel); removeEventListener('keydown', key, true); this.busy = false; this.controls.enabled = true; end(x, c); this.handleKey = ''; this.sync(); };
-    const up = (x: PointerEvent) => done(x, false), cancel = (x: PointerEvent) => done(x, true), key = (k: KeyboardEvent) => { if (k.key === 'Escape') { k.stopPropagation(); done(e, true); } };
+    const t = e.target as HTMLElement; t.setPointerCapture(e.pointerId); this.busy = true; this.controls.enabled = false; this.touch = e.pointerType === 'touch' && t === this.renderer.domElement ? e : null; this.stopDrag = () => done(e, true);
+    const mv = (x: PointerEvent) => { if (x.pointerId === e.pointerId && this.touch) this.touch = x; if (x.pointerId === e.pointerId) try { move(x); } catch (err) { fail(err); } };
+    const done = (x: PointerEvent, c: boolean) => { t.removeEventListener('pointermove', mv); t.removeEventListener('pointerup', up); t.removeEventListener('pointercancel', cancel); removeEventListener('keydown', key, true); this.busy = false; this.touch = null; this.controls.enabled = true; end(x, c); this.handleKey = ''; this.sync(); };
+    const up = (x: PointerEvent) => { if (x.pointerId === e.pointerId) done(x, false); }, cancel = (x: PointerEvent) => { if (x.pointerId === e.pointerId) done(x, true); }, key = (k: KeyboardEvent) => { if (k.key === 'Escape') { k.stopPropagation(); done(e, true); } };
     t.addEventListener('pointermove', mv); t.addEventListener('pointerup', up); t.addEventListener('pointercancel', cancel); addEventListener('keydown', key, true);
   }
   setMode(m: Mode) { this.mode = this.mode === m ? 'select' : m; this.rulePts = []; this.rule.visible = false; this.el.dataset.mode = this.mode; this.handleKey = ''; this.sync(); this.onMode(); }
   private down(e: PointerEvent) {
-    if (e.button !== 0 || this.busy) return; (e.target as HTMLElement).focus({ preventScroll: true }); const hit = this.pick(e), s = this.store;
+    if (this.replaying) return;
+    // A second finger means pinch: put the part back and let the camera controls have both fingers.
+    if (this.busy && e.pointerType === 'touch' && this.touch) { const first = this.touch, back = this.before; this.stopDrag(); this.store.select(back); this.replaying = true; try { this.renderer.domElement.dispatchEvent(new PointerEvent('pointerdown', { pointerId: first.pointerId, pointerType: 'touch', clientX: first.clientX, clientY: first.clientY, button: 0, buttons: 1, isPrimary: true })); } finally { this.replaying = false; } return; }
+    this.before = this.store.selection; if (e.button !== 0 || this.busy) return; (e.target as HTMLElement).focus({ preventScroll: true }); const hit = this.pick(e), s = this.store;
     if (this.mode === 'plane') {
       if (!hit) s.setFrame(WORLD); else { const q = new THREE.Quaternion(); const z = new THREE.Vector3(0, 0, 1); if (hit.normal.z < -0.9999) q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI); else q.setFromUnitVectors(z, hit.normal); s.setFrame({ pos: ops.tidy(arr(hit.point)), quat: [q.x, q.y, q.z, q.w] }); }
       return this.setMode('select');
@@ -231,7 +246,7 @@ export class Viewport {
     this.drag(e, x => { const z = this.snap(b.min[2] + this.along(x, o, up) - g); this.store.replace(ns.map(n => ops.translateIn(n, f, [0, 0, z - b.min[2]])), true); this.tip(`${this.format(z)} above plane`, x); }, this.finish);
   }
   private startTurn(e: PointerEvent, axis: number) {
-    const f = this.store.frame, ns = this.store.selected, b = boundsOf(ns, f), c = ops.fromFrame(f, b.min.map((v, i) => (v + b.max[i]) / 2) as Vec3), a = ops.frameAxis(f, axis), s = this.toScreen(V(c)), r = this.el.getBoundingClientRect();
+    const f = this.store.frame, ns = this.store.selected, c = ops.pivot(ns), a = ops.frameAxis(f, axis), s = this.toScreen(V(c)), r = this.el.getBoundingClientRect();
     const sign = a.dot(this.camera.getWorldDirection(new THREE.Vector3())) > 0 ? 1 : -1, ang = (x: PointerEvent) => Math.atan2(x.clientY - r.top - s.y, x.clientX - r.left - s.x); let last = ang(e), sum = 0;
     this.drag(e, x => { let d = ang(x) - last; last += d; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; sum += d * sign; const st = x.shiftKey ? 1 : 15, deg = Math.round((sum * 180) / Math.PI / st) * st; this.store.replace(ns.map(n => ops.rotateAbout(n, a, (deg * Math.PI) / 180, c)), true); this.tip(`${deg}°`, x); }, this.finish);
   }

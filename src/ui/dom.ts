@@ -26,6 +26,8 @@ declare const __APP_VERSION__: string;
 /** The version comes from package.json at build time. */
 export const versionTag = () => h('footer', { class: 'version' }, `3D_4_Me v${__APP_VERSION__}`);
 export function toast(msg: string, kind: 'info' | 'error' = 'info') {
+  // The same message again just stays a little longer instead of filling the screen.
+  for (const o of document.querySelectorAll('.toast')) if (o.textContent === msg) o.remove();
   const t = h('div', { class: `toast ${kind}` }, msg); document.getElementById('toasts')!.append(t);
   setTimeout(() => t.remove(), kind === 'error' ? 8000 : 4000);
 }

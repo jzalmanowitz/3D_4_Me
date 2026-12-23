@@ -6,6 +6,8 @@ export class Store {
   subscribe(f: (changed: boolean) => void) { this.subs.push(f); }
   private emit(changed = false) { for (const f of this.subs) f(changed); }
   get selected() { const s = new Set(this.selection); return this.nodes.filter(n => s.has(n.id)); }
+  /** Something about the shapes on show changed, though the design did not. */
+  touch() { this.emit(); }
   load(nodes: Node[], settings: Settings) { this.nodes = nodes; this.settings = settings; this.past = []; this.future = []; this.selection = []; this.frame = WORLD; this.emit(); }
   select(ids: string[]) { this.selection = [...new Set(ids)]; this.emit(); }
   setFrame(f: Frame) { this.frame = f; this.emit(); }

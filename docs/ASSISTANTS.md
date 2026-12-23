@@ -12,7 +12,8 @@ There are two equal ways in. Neither adds anything to the server: commands act o
 | `help()` | Every command, shape and setting, with examples |
 | `state()` | Objects with exact size, position, rotation and volume |
 | `run(command or list)` | Returns `{ok, results}` or `{ok: false, error}` |
-| `check()` | Loose holes, objects below or above the plane, triangle count |
+| `await runAsync(command or list)` | The same, but heavy cuts run in the background and can be cancelled. Prefer it when grouping many holes |
+| `check()` | Loose holes, objects below, above or completely off the plane, triangle count |
 | `view('corner')` | Turn the camera and zoom to fit before a screenshot |
 | `undo()`, `redo()`, `save()` | As named |
 
@@ -22,6 +23,8 @@ There are two equal ways in. Neither adds anything to the server: commands act o
 - `at` is `[centre x, centre y, lowest z]`.
 - A list of commands is all-or-nothing and is one undo step.
 - `texture` adds bumps that print, for example `{"pattern": "Knurl", "scale": 4, "depth": 0.8, "on": "Sides"}`. `finish` changes only the look on screen.
+- In the Commands panel, heavy work shows `Working…` first. Read the result once that is gone.
+- `"all"` or `"*"` means every object. If an object is itself called "all", use its id.
 - A hole cuts only after it is grouped with a solid. Let it poke out 1 mm past each surface.
 
 ```json

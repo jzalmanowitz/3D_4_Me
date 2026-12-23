@@ -124,7 +124,9 @@ export function createServer({ dataDir, staticDir = path.join(here, '../dist'), 
     res.writeHead(status, { ...h, 'Content-Length': buf.length }); res.end(buf);
   };
 
+  let appVersion = ''; try { appVersion = fs.readFileSync(path.join(staticDir, 'version.txt'), 'utf8').trim(); } catch { /* not built */ }
   async function api(req, res, url) {
+    if (appVersion) res.setHeader('X-App-Version', appVersion);
     const parts = url.pathname.split('/').slice(2), write = req.method !== 'GET' && req.method !== 'HEAD';
     // A custom header cannot be sent cross-site without CORS, so this stops forged requests.
     if (write && req.headers['x-3d4me'] !== '1') throw new HttpError(403, 'Missing request header');
