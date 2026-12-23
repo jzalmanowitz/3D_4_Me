@@ -1,13 +1,24 @@
 import type { ManifoldToplevel, Manifold, CrossSection } from 'manifold-3d';
 import type { Params, Vec3 } from './types';
 import { textContours, FONT_NAMES } from './fonts';
+import { lattice, type Pattern } from './lattice';
+import { CURVES, frenchCurve, mushroom, MUSHROOM_PARTS } from './organic';
+import { CUTTER, FEMALE, female, male, METRIC_SIZES, PIPE_SIZES, STANDARDS, threadBox, threadHeight } from './thread';
 
 export interface ParamDef {
   key: string; label: string; type: 'int' | 'number' | 'text' | 'select' | 'bool';
   min?: number; max?: number; step?: number; options?: string[]; def: number | string | boolean;
+  /** Hide the setting when it would do nothing. */
+  when?(p: Params): boolean;
 }
 export interface ShapeDef {
   kind: string; label: string; color: string; size: Vec3; params: ParamDef[];
+  /** Heading in the shape list. */
+  family?: string; hint?: string;
+  /** The size this shape should have. `changed` lists edited settings, or is null when it is being resized. */
+  natural?(m: ManifoldToplevel, p: Params, size: Vec3, changed: string[] | null): Vec3;
+  /** True when these settings make a cutter, which starts out as a hole. */
+  cuts?(p: Params): boolean;
   /** Returns any solid; the engine then fits it exactly to `size`. */
   build(m: ManifoldToplevel, p: Params, s: Vec3): Manifold;
 }
@@ -56,6 +67,28 @@ function heart(): P2[] {
     return [16 * Math.sin(t) ** 3, 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)] as P2;
   }).reverse();
 }
+
+const pick = (key: string, label: string, options: string[], def = options[0]): ParamDef => ({ key, label, type: 'select', options, def });
+const when = (d: ParamDef, f: (p: Params) => boolean): ParamDef => ({ ...d, when: f });
+const measure = (s: Manifold): Vec3 => { const b = s.boundingBox(); s.delete(); return [0, 1, 2].map(i => b.max[i] - b.min[i]) as Vec3; };
+
+function net(kind: Pattern, label: string, color: string): ShapeDef {
+  const low = (p: Params) => String(p.form).startsWith('Low-poly'), curved = (p: Params) => p.form === 'Tube' || p.form === 'Ball', open = (p: Params) => !low(p), forms = ['Flat panel', 'Round panel', 'Tube', 'Ball', ...(kind === 'delaunay' ? ['Low-poly block', 'Low-poly round'] : [])];
+  const sizes: Record<string, Vec3> = { 'Flat panel': [80, 60, 3], 'Round panel': [70, 70, 3], Tube: [50, 50, 70], Ball: [60, 60, 60], 'Low-poly block': [80, 60, 14], 'Low-poly round': [70, 70, 14] };
+  return { kind, label, color, size: sizes['Flat panel'], family: 'Organic', build: (m, p, s) => lattice(m, kind, p, s),
+    natural: (_m, p, s, changed) => (changed?.includes('form') ? sizes[String(p.form)] ?? s : s),
+    params: [pick('form', 'Form', forms), kind === 'honeycomb' ? num('cell', 'Cell width (mm)', 8, 1, 60) : int('cells', kind === 'voronoi' ? 'Cells' : 'Triangles', kind === 'voronoi' ? 40 : 60, 6, 300),
+      when(num('wall', 'Wall between cells (mm)', 2, 0.4, 20, 0.1), open), when(num('round', 'Round corners %', kind === 'voronoi' ? 70 : kind === 'delaunay' ? 25 : 0, 0, 100, 1), open), when(num('rim', 'Edge width (mm)', 3, 0.4, 50), p => open(p) && p.form !== 'Ball'),
+      when(num('thick', 'Shell thickness (mm)', 2.5, 0.4, 50, 0.1), curved), when(num('floor', 'Solid back or bottom (mm)', 0, 0, 50), p => open(p) && p.form !== 'Ball'), when(pick('edge', 'At the edges', ['Cut to fit', 'Whole cells only']), p => open(p) && p.form !== 'Ball'),
+      ...(kind === 'delaunay' ? [when(num('rough', 'Roughness %', 50, 0, 100, 1), low)] : []), ...(kind === 'honeycomb' ? [] : [num('even', 'Evenness %', 60, 0, 100, 1), int('seed', 'Variation', 1, 1, 999)])] };
+}
+const metric = (p: Params) => p.std === STANDARDS[3];
+const THREAD = [pick('std', 'Standard', STANDARDS), when(pick('pipe', 'Pipe size (inches)', PIPE_SIZES, '1/2'), p => !metric(p)), when(pick('metric', 'Size', METRIC_SIZES, 'M10'), metric), num('gap', 'Print gap (mm)', 0.1, 0, 1, 0.05)];
+/** Threads only fit at true size, so width and depth always follow the standard. */
+const threadSize = (isFemale: boolean) => (m: ManifoldToplevel, p: Params, s: Vec3, changed: string[] | null): Vec3 => {
+  const z = threadHeight(p, isFemale, changed && (!changed.length || changed.some(k => ['std', 'pipe', 'metric', 'form', 'grip'].includes(k))) ? null : s[2]); return threadBox(p, isFemale, z) ?? measure(male(m, p, [s[0], s[1], z]));
+};
+const THREAD_HINT = 'Width follows the standard; only the height can change. Print a short test piece first. Not for gas or pressure.';
 
 export const SHAPES: ShapeDef[] = [
   { kind: 'box', label: 'Box', color: '#e4572e', size: [20, 20, 20],
@@ -120,6 +153,17 @@ export const SHAPES: ShapeDef[] = [
       const c = textContours(String(p.text ?? ''), String(p.font), n(p, 'spacing', 0));
       return m.CrossSection.nonZero(c).extrude(1);
     } },
+  net('voronoi', 'Voronoi', '#3aa66a'), net('delaunay', 'Delaunay', '#2d9cdb'), net('honeycomb', 'Honeycomb', '#f2a541'),
+  { kind: 'frenchcurve', label: 'French curve', color: '#19b5c9', size: [120, 60, 3], family: 'Organic', build: frenchCurve,
+    natural: (m, p, s, changed) => (changed && (!changed.length || changed.some(k => ['style', 'curl', 'girth'].includes(k))) ? [s[0], measure(frenchCurve(m, p, s))[1], s[2]] : s),
+    params: [pick('style', 'Curve', CURVES), num('curl', 'Curl %', 100, 10, 130, 1), num('girth', 'Width %', 100, 40, 160, 1), int('windows', 'Openings', 3, 0, 8), num('rim', 'Edge width (mm)', 4, 0.8, 40)] },
+  { kind: 'mushroom', label: 'Mushroom gills', color: '#d98c5f', size: [60, 60, 60], family: 'Organic', build: mushroom, hint: 'To print a cap, turn it upside down so the gills face up.',
+    natural: (_m, p, s, changed) => (changed?.includes('part') ? [s[0], s[1], s[0] * (p.part === MUSHROOM_PARTS[0] ? 1 : p.part === MUSHROOM_PARTS[1] ? 0.42 : 0.2)] : s),
+    params: [pick('part', 'Part', MUSHROOM_PARTS), int('gills', 'Gills', 36, 8, 120), num('thin', 'Gill thickness (mm)', 1, 0.4, 6, 0.1), int('short', 'Short gills between', 1, 0, 2), num('wave', 'Wavy %', 25, 0, 100, 1), num('skin', 'Cap thickness (mm)', 3, 0.6, 30), num('stem', 'Stem width %', 26, 5, 70, 1)] },
+  { kind: 'malethread', label: 'Male thread', color: '#7d8590', size: [27.2, 24, 20], family: 'Threads', hint: THREAD_HINT, build: male, natural: threadSize(false),
+    params: [...THREAD, num('bore', 'Hole through (mm)', 0, 0, 60), num('grip', 'Hex grip height (mm)', 6, 0, 50)] },
+  { kind: 'femalethread', label: 'Female thread', color: '#a0522d', size: [33, 29, 14], family: 'Threads', hint: THREAD_HINT, build: female, natural: threadSize(true), cuts: p => p.form === CUTTER,
+    params: [pick('form', 'Make', [FEMALE, CUTTER]), ...THREAD, when(num('wall', 'Wall (mm)', 4, 1, 50), p => p.form === FEMALE)] },
 ];
 /** Drawn or imported outline: stored as contours, filled even-odd. */
 export const SKETCH: ShapeDef = { kind: 'sketch', label: 'Sketch', color: '#2f8f83', size: [20, 20, 5], params: [],

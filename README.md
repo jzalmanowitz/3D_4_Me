@@ -6,7 +6,9 @@ Simple 3D design in your browser, running on your own server. Drag in shapes, tu
 
 ## What it does
 
-- **Shapes:** 18 adjustable solids including text, gears, stars and rounded boxes, plus freehand outlines
+- **Shapes:** 18 everyday solids including text, gears, stars and rounded boxes, plus freehand outlines
+- **Organic shapes:** Voronoi, Delaunay and honeycomb nets as panels, discs, tubes and balls; low-poly terrain; French curves; mushrooms with real gills
+- **Threads:** male, female, and a cutter that puts a threaded hole in your own part. NPT, BSPT, BSPP (G) and metric at true size, with an adjustable print gap
 - **Holes and groups:** cut, join or keep only the overlap; ungroup at any time to change the parts
 - **Exact control:** drag handles or type sizes (`25.4`, `1in`, `20+2.5`), with snapping, align, mirror, measure, and a workplane you can place on any face
 - **Surface bumps that print:** knurl, bricks, wood, honeycomb and more, or your own picture as a height map. They are real geometry, so they are in the STL
@@ -19,6 +21,10 @@ Simple 3D design in your browser, running on your own server. Drag in shapes, tu
 It does not do circuits, code blocks, simulations, or live editing by several people at once. People are there to keep things tidy, not private: anyone who can open the page can pick any name.
 
 ![Surface bumps, looks and studio light](docs/surfaces.png)
+
+![Organic nets](docs/organic.png)
+
+Printed threads are for light duty and prototypes. Do not use them for gas, pressure or anything safety critical.
 
 ## Run it
 

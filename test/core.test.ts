@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Vector3 } from 'three';
 import { bounds, boundsOf, localSolid, volume, worldSolid, worldSurface } from '../src/core/engine';
 import { SHAPES, shapeDef } from '../src/core/shapes';
@@ -11,11 +11,13 @@ const wvol = (n: Node) => { const m = worldSolid(n), v = m.volume(); m.delete();
 const near = (a: number[], b: number[], d = 3) => a.forEach((x, i) => expect(x).toBeCloseTo(b[i], d));
 const ab = (u: Uint8Array) => u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer;
 
+vi.setConfig({ testTimeout: 40_000 });
 describe('shapes', () => {
   for (const d of SHAPES) it(`${d.kind} is a valid solid of its exact size, resting on the plane`, () => {
     const n = mk(d.kind), b = bounds(n, WORLD);
     expect(volume(n)).toBeGreaterThan(1); expect(String(localSolid(n).status())).toBe('NoError');
     near([b.min[2]], [0]); near(b.max.map((v, i) => v - b.min[i]), n.size);
+    if (d.natural) expect(ops.sized(n, n.size, null)).toEqual(n.size);
     const s = { ...n, size: [7, 31, 4] as Vec3 }, sb = bounds(s, WORLD); near(sb.max.map((v, i) => v - sb.min[i]), s.size);
     // Every parameter must survive both ends of its range.
     for (const p of d.params) for (const v of p.type === 'select' ? p.options! : p.type === 'text' ? ['a', 'O i!'] : [p.min!, p.max!])

@@ -34,7 +34,7 @@ export const HELP = {
     align: { do: 'align', targets: ['A', 'B'], axis: 'x', to: 'min, centre or max', with: 'optional object that stays put' }, mirror: { do: 'mirror', target: 'Base', axis: 'x' }, drop: { do: 'drop', target: 'Base' },
     measure: { do: 'measure', target: 'A', other: 'B (optional: gives the gap and whether they overlap)' },
   },
-  tips: ['A hole only cuts once it is grouped with a solid.', 'Make holes poke out past the surface they cut (e.g. 1 mm each side) so no thin skin is left.', 'Give objects names so later commands can find them.'],
+  tips: ['A hole only cuts once it is grouped with a solid.', 'Make holes poke out past the surface they cut (e.g. 1 mm each side) so no thin skin is left.', 'Give objects names so later commands can find them.', 'To pattern any shape with voronoi, delaunay or honeycomb, put the panel over it and group with mode overlap.', 'For a threaded hole in your own part: add femalethread with form "Hole cutter", leave its top 1 mm above the surface, and group it with the part. Threads keep their true width; only height can be set.'],
   texture: { about: 'Raised or carved surface patterns. They are real geometry, so they are in the STL and they print. Use with add or change; texture: null removes it.', example: { do: 'change', target: 'Grip', texture: { pattern: 'Knurl', depth: 0.8, scale: 4, on: 'Sides', carve: false } }, patterns: PATTERN_NAMES.filter(p => p !== 'Picture'), on: PLACES, scale: 'mm per repeat, 0.5 to 200', depth: 'mm, 0.05 to 20', tip: 'For a 0.4 mm nozzle use scale 2 or more and depth 0.4 or more. A picture can only be added by hand in the side panel.' },
   finish: `Screen look only, never in the STL: ${FINISHES.join(', ')}`,
   shapes: Object.fromEntries(SHAPES.map(s => [s.kind, { size: s.size, params: Object.fromEntries(s.params.map(p => [p.key, p.options ? p.options : p.type === 'text' ? 'text' : `${p.min} to ${p.max}, default ${p.def}`])) }])),
@@ -66,7 +66,7 @@ function applyFields(n: Node, c: Command, isNew: boolean): Node {
       if (d.options ? !d.options.includes(v) : d.type === 'text' ? typeof v !== 'string' : !isNum(v) || v < d.min! || v > d.max!) throw new Error(`"${k}" must be ${d.options ? `one of: ${d.options.join(', ')}` : d.type === 'text' ? 'text' : `a number from ${d.min} to ${d.max}`}`);
       p[k] = d.type === 'int' ? Math.round(v) : v;
     }
-    n = ops.setParams(n, p);
+    n = ops.setParams(n, p); if (c.hole !== undefined) n = { ...n, hole: !!c.hole };
   }
   if (c.finish !== undefined) { if (!FINISHES.includes(String(c.finish))) throw new Error(`"finish" must be one of: ${FINISHES.join(', ')}`); n = { ...n, finish: String(c.finish) }; }
   if (c.texture === null) n = { ...n, texture: undefined };
@@ -77,7 +77,7 @@ function applyFields(n: Node, c: Command, isNew: boolean): Node {
     if (!PLACES.includes(next.on)) throw new Error(`"on" must be one of: ${PLACES.join(', ')}`); if (!isNum(next.depth) || next.depth < 0.05 || next.depth > 20) throw new Error('"depth" must be a number from 0.05 to 20'); if (!isNum(next.scale) || next.scale < 0.5 || next.scale > 200) throw new Error('"scale" must be a number from 0.5 to 200');
     n = { ...n, texture: { ...next, carve: !!next.carve, invert: !!next.invert, fit: !!next.fit } };
   }
-  if (c.size !== undefined) { const s = vec(c.size, 'size'); if (s.some(v => v < 0.01 || v > 10000)) throw new Error('Every size must be from 0.01 to 10000 mm'); n = { ...n, size: s as Vec3 }; }
+  if (c.size !== undefined) { const s = vec(c.size, 'size'); if (s.some(v => v < 0.01 || v > 10000)) throw new Error('Every size must be from 0.01 to 10000 mm'); n = { ...n, size: ops.sized(n, s as Vec3, null) }; }
   if (c.rotation !== undefined) { const [x, y, z] = vec(c.rotation, 'rotation').map(v => (v * Math.PI) / 180), q = new Quaternion().setFromEuler(new Euler(x, y, z, 'ZYX')); n = { ...n, quat: [q.x, q.y, q.z, q.w] }; }
   // Resizing or turning keeps the object where it stood unless told otherwise.
   if (c.at !== undefined) n = place(n, vec(c.at, 'at', 2)); else if (isNew || c.size !== undefined || c.rotation !== undefined || c.params !== undefined) n = place(n, was);

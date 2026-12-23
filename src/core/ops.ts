@@ -15,6 +15,7 @@ export const fromFrame = (f: Frame, p: Vec3): Vec3 => v3(V(p).applyMatrix4(nodeM
 export function createNode(def: ShapeDef, frame: Frame = WORLD, at: Vec3 = [0, 0, 0], extra: Partial<Node> = {}): Node {
   let n: Node = { id: uid(), name: def.label, kind: def.kind, pos: [0, 0, 0], quat: frame.quat, size: def.size, color: def.color, hole: false, params: defaultParams(def), ...extra };
   if (def.kind === 'text') n = { ...n, size: naturalSize(n, n.size) };
+  else if (!extra.size) n = { ...n, size: sized(n, n.size, []) };
   return { ...n, pos: tidy(fromFrame(frame, [at[0], at[1], at[2] + n.size[2] / 2])) };
 }
 /** Keep letter proportions: width follows the text at the current letter height. */
@@ -24,9 +25,15 @@ function naturalSize(n: Node, size: Vec3): Vec3 {
   if (empty) throw new GeometryError('Type at least one character');
   return tidy([(size[1] * (b.max[0] - b.min[0])) / (b.max[1] - b.min[1]), size[1], size[2]]);
 }
+/** Let the shape have its say about a new size (threads must stay true, for example). */
+export function sized(n: Node, size: Vec3, changed: string[] | null): Vec3 { const d = shapeDef(n.kind); return d?.natural ? tidy(d.natural(wasm(), n.params, size, changed)) : size; }
 export function setParams(n: Node, p: Params): Node {
   const next = { ...n, params: { ...n.params, ...p } };
-  if (n.kind !== 'text') return next;
+  if (n.kind !== 'text') {
+    const def = shapeDef(n.kind), size = sized(next, n.size, Object.keys(p).filter(k => p[k] !== n.params[k])); if (!def?.natural) return next;
+    const cut = def.cuts?.(next.params), was = def.cuts?.(n.params), up = new Vector3(0, 0, (size[2] - n.size[2]) / 2).applyQuaternion(Q(n.quat));
+    return { ...next, size, pos: tidy(v3(V(n.pos).add(up))), hole: cut === was ? n.hole : !!cut };
+  }
   const before = naturalSize(n, n.size), after = naturalSize(next, n.size);
   return { ...next, size: tidy([(n.size[0] * after[0]) / before[0], n.size[1], n.size[2]]) };
 }
@@ -52,7 +59,7 @@ export function scaleAbout(n: Node, k: number, anchor: Vec3): Node {
 }
 /** Resize along local axes, keeping the side opposite `sign` where it is (0 keeps the centre). */
 export function resize(n: Node, size: Vec3, sign: Vec3): Node {
-  const s = tidy(size.map(v => Math.max(0.01, v)) as Vec3);
+  const s = sized(n, tidy(size.map(v => Math.max(0.01, v)) as Vec3), null);
   const d = V(s.map((v, i) => ((v - n.size[i]) / 2) * sign[i]) as Vec3).applyQuaternion(Q(n.quat));
   return { ...n, size: s, pos: tidy(v3(V(n.pos).add(d))) };
 }

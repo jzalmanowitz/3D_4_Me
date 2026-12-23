@@ -1,7 +1,7 @@
 import { boundsOf } from '../core/engine';
 import { exportNodes, fromDoc, toDoc, type Format } from '../core/io';
 import * as ops from '../core/ops';
-import { defaultParams, SHAPES, type ShapeDef } from '../core/shapes';
+import { SHAPES, type ShapeDef } from '../core/shapes';
 import { uid, WORLD, type Node, type Vec3 } from '../core/types';
 import { api, ApiError, type Meta } from './api';
 import { ask, confirmBox, dialog, download, errorText, fail, fileName, h, icon, menu, pickFiles, toast, toggleTheme, versionTag } from './dom';
@@ -15,7 +15,7 @@ import { Store } from './store';
 import { Viewport } from './viewport';
 
 let palettePics: string[] | null = null, clipboard: Node[] = [];
-const sample = (d: ShapeDef): Node => ({ id: 'x', name: d.label, kind: d.kind, pos: [0, 0, 0], quat: [0, 0, 0, 1], size: d.size, color: d.color, hole: false, params: defaultParams(d) });
+const sample = (d: ShapeDef): Node => ops.createNode(d);
 const freshIds = (n: Node): Node => ({ ...n, id: uid() });
 
 export async function openEditor(root: HTMLElement, id: string): Promise<() => Promise<void>> {
@@ -95,12 +95,14 @@ export async function openEditor(root: HTMLElement, id: string): Promise<() => P
   const tile = (label: string, pic: string, place: (at?: Vec3) => unknown, extra?: HTMLElement) => {
     const b = h('button', { class: 'shape', title: label }, h('img', { src: pic, alt: '', draggable: 'false' }), h('span', {}, label)); let dragged = false;
     b.addEventListener('pointerdown', e => { if (e.button) return; dragged = false; const x0 = e.clientX, y0 = e.clientY; let g: HTMLElement | null = null; b.setPointerCapture(e.pointerId);
-      const mv = (x: PointerEvent) => { if (!g && Math.hypot(x.clientX - x0, x.clientY - y0) > 6) { dragged = true; g = h('img', { src: pic, class: 'ghost-shape', alt: '' }); document.body.append(g); } if (g) g.style.transform = `translate(${x.clientX}px,${x.clientY}px) translate(-50%,-60%)`; }, up = (x: PointerEvent) => { b.removeEventListener('pointermove', mv); b.removeEventListener('pointerup', up); b.removeEventListener('pointercancel', up); g?.remove(); if (g && x.type === 'pointerup') { const p = view.dropPoint(x); if (p) Promise.resolve(place(p)).catch(fail); } };
+      const mv = (x: PointerEvent) => { if (!g && Math.hypot(x.clientX - x0, x.clientY - y0) > 6) { dragged = true; g = h('img', { src: b.querySelector('img')!.src, class: 'ghost-shape', alt: '' }); document.body.append(g); } if (g) g.style.transform = `translate(${x.clientX}px,${x.clientY}px) translate(-50%,-60%)`; }, up = (x: PointerEvent) => { b.removeEventListener('pointermove', mv); b.removeEventListener('pointerup', up); b.removeEventListener('pointercancel', up); g?.remove(); if (g && x.type === 'pointerup') { const p = view.dropPoint(x); if (p) Promise.resolve(place(p)).catch(fail); } };
       b.addEventListener('pointermove', mv); b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); });
     b.addEventListener('click', () => { if (!dragged) try { Promise.resolve(place()).catch(fail); } catch (e) { fail(e); } dragged = false; }); return extra ? h('div', { class: 'part' }, b, extra) : b;
   };
-  const box = SHAPES[0], cyl = SHAPES[1]; palettePics ??= pictures([...SHAPES.map(sample), { ...sample(box), hole: true }, { ...sample(cyl), hole: true }]);
-  grid.append(tile('Box hole', palettePics[SHAPES.length], p => add(box, p, true)), tile('Round hole', palettePics[SHAPES.length + 1], p => add(cyl, p, true)), ...SHAPES.map((d, i) => tile(d.label, palettePics![i], p => add(d, p))));
+  const box = SHAPES[0], cyl = SHAPES[1], plain = SHAPES.filter(d => !d.family); palettePics ??= pictures([{ ...sample(box), hole: true }, { ...sample(cyl), hole: true }, ...plain.map(sample)]);
+  grid.append(tile('Box hole', palettePics[0], p => add(box, p, true)), tile('Round hole', palettePics[1], p => add(cyl, p, true)), ...SHAPES.flatMap((d, i) => [...(d.family && d.family !== SHAPES[i - 1]?.family ? [h('h3', {}, d.family)] : []), tile(d.label, palettePics![i + 2] ?? `/shapes/${d.kind}.png`, p => add(d, p))]));
+  // Detailed shapes come with a saved picture (public/shapes). If one is missing it is drawn here, a little later.
+  SHAPES.forEach(d => { if (!d.family) return; const img = grid.querySelector<HTMLImageElement>(`.shape[title="${d.label}"] img`)!; img.onerror = () => { img.onerror = null; setTimeout(() => { try { img.src = pictures([sample(d)])[0]; } catch { /* the label is enough */ } }, 400); }; });
   const showParts = async () => {
     try { const list = await api.list('parts'); partsBox.replaceChildren(...(list.length ? list.map(m => tile(m.name, api.thumb('parts', m), async at => { const d = fromDoc((await api.get('parts', m.id)).doc); insert(d.nodes.map(n => ops.translate(n, at ?? [0, 0, 0]))); }, h('button', { class: 'ghost x', 'aria-label': `Delete ${m.name}`, onclick: async () => { if (await confirmBox('Delete part?', `"${m.name}" will be removed from My parts. Designs that use it are not affected.`, 'Delete')) { await api.remove('parts', m.id).catch(fail); showParts(); } } }, '×'))) : [h('p', { class: 'hint' }, 'Select something in your design and choose "Save as part" to reuse it here.')])); } catch (e) { fail(e); }
   };

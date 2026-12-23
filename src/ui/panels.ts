@@ -26,7 +26,7 @@ export function inspector(store: Store, act: (name: string) => void, edit: (n: N
   let live: (() => void)[] = [];
   function render() {
     const sel = store.selected, u = store.settings.units, one = sel.length === 1 ? sel[0] : null;
-    const key = `${sel.map(n => n.id)}|${sel.map(n => `${n.locked}${n.hole}${n.color}${n.multicolor}`)}|${u}|${sel.map(n => n.finish)}|${one?.kind}|${one?.texture ? one.texture.pattern + one.texture.on + one.texture.carve + one.texture.invert + one.texture.fit : ''}|${sel.length ? '' : store.nodes.map(n => n.id + n.name + n.hidden + n.locked + n.color + n.hole) + JSON.stringify(store.settings)}`;
+    const key = `${sel.map(n => n.id)}|${sel.map(n => `${n.locked}${n.hole}${n.color}${n.multicolor}`)}|${u}|${sel.map(n => n.finish)}|${one?.kind}|${one ? shapeDef(one.kind)?.params.filter(p => p.when?.(one.params)).map(p => p.key) : ''}|${one?.texture ? one.texture.pattern + one.texture.on + one.texture.carve + one.texture.invert + one.texture.fit : ''}|${sel.length ? '' : store.nodes.map(n => n.id + n.name + n.hidden + n.locked + n.color + n.hole) + JSON.stringify(store.settings)}`;
     if (key === last) { live.forEach(f => f()); return; } last = key; live = [];
     if (!sel.length) { root.replaceChildren(...overview()); return; }
     const kids: (HTMLElement | null)[] = [], cur = () => store.selected[0] ?? sel[0], ro = sel.some(n => n.locked);
@@ -37,14 +37,16 @@ export function inspector(store: Store, act: (name: string) => void, edit: (n: N
     if (one?.kind === 'group' && !one.hole) { const c = h('input', { type: 'checkbox' }); c.checked = !!one.multicolor; c.onchange = () => set(n => ({ ...n, multicolor: c.checked })); kids.push(h('label', { class: 'check' }, c, 'Keep each part’s colour')); }
     if (one) {
       const def = shapeDef(one.kind), len = (s: string) => parseLength(s, u);
-      if (def?.params.length) kids.push(h('fieldset', {}, h('legend', {}, 'Shape'), ...def.params.map(p => {
+      if (def?.params.length) kids.push(h('fieldset', {}, h('legend', {}, 'Shape'), ...def.params.filter(p => !p.when || p.when(one.params)).map(p => {
         const val = () => cur().params[p.key] ?? p.def, put = (v: string | number | boolean) => set(n => ops.setParams(n, { [p.key]: v } as Params));
         if (p.type === 'select') { const s = h('select', { 'aria-label': p.label }, ...p.options!.map(o => h('option', { value: o }, o))); s.value = String(val()); s.onchange = () => put(s.value); return h('label', { class: 'field' }, p.label, s); }
         if (p.type === 'text') { const t = h('textarea', { rows: 2, 'aria-label': p.label }); t.value = String(val()); t.onchange = () => { put(t.value); t.value = String(val()); }; return h('label', { class: 'field' }, p.label, t); }
         const lim = (v: number) => Math.min(p.max!, Math.max(p.min!, p.type === 'int' ? Math.round(v) : v)), r = h('input', { type: 'range', min: p.min, max: Math.min(p.max!, p.key === 'radius' || p.key === 'bevel' || p.key === 'wall' || p.key === 'bore' ? Math.max(1, Math.min(cur().size[0], cur().size[1]) / 2) : p.max!), step: p.step, 'aria-label': p.label }); r.value = String(val());
-        r.oninput = () => { try { store.replace([ops.setParams(cur(), { [p.key]: lim(+r.value) })], true); } catch (e) { fail(e); } }; r.onchange = () => store.commit(store.nodes); live.push(() => { r.value = String(val()); });
+        // Shapes that take a while to build wait until the slider is let go.
+        let slow = false; r.oninput = () => { if (slow) { const box = r.parentElement?.querySelector<HTMLInputElement>('input[type=text]'); if (box) box.value = String(+lim(+r.value).toFixed(2)); return; } const t = performance.now(); try { store.replace([ops.setParams(cur(), { [p.key]: lim(+r.value) })], true); } catch (e) { fail(e); } slow = performance.now() - t > 150; };
+        r.onchange = () => { if (slow) { try { store.replace([ops.setParams(cur(), { [p.key]: lim(+r.value) })], true); } catch (e) { fail(e); } slow = false; } store.commit(store.nodes); }; live.push(() => { r.value = String(val()); });
         return h('div', { class: 'slider' }, numberBox(p.label, () => String(+Number(val()).toFixed(2)), v => { const x = parseFloat(v); if (Number.isFinite(x)) put(lim(x)); }), r);
-      })));
+      }), def.hint ? h('p', { class: 'hint' }, def.hint) : null, def.cuts?.(one.params) ? h('p', { class: 'hint' }, 'Sink it into your part so the top 1 mm stays above the surface, then group them.') : null));
       if (one.kind === 'sketch') kids.push(h('button', { onclick: () => edit(cur()) }, icon('pen'), 'Edit outline'));
       const tx = one.texture, tex = (t: Partial<Texture>) => set(n => ({ ...n, texture: { ...(n.texture ?? DEFAULT_TEXTURE), ...t } })), choose = (label: string, v: string, o: string[], put: (v: string) => void) => { const s = h('select', { 'aria-label': label }, ...o.map(x => h('option', { value: x }, x))); s.value = v; s.onchange = () => put(s.value); return h('label', { class: 'field' }, label, s); };
       const tick = (label: string, k: 'carve' | 'invert' | 'fit') => { const c = h('input', { type: 'checkbox' }); c.checked = !!tx?.[k]; c.onchange = () => tex({ [k]: c.checked }); return h('label', { class: 'check' }, c, label); }, limit = (v: string, a: number, b: number, k: 'depth' | 'scale') => { const x = len(v); if (Number.isFinite(x)) tex({ [k]: Math.min(b, Math.max(a, x)) }); };
