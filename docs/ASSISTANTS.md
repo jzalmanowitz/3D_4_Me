@@ -25,7 +25,7 @@ There are two equal ways in. Neither adds anything to the server: commands act o
 - A list of commands is all-or-nothing and is one undo step.
 - `texture` adds bumps that print, for example `{"pattern": "Knurl", "scale": 4, "depth": 0.8, "on": "Sides"}`. `finish` changes only the look on screen.
 - In the Commands panel, heavy work shows `Working…` first. Read the result once that is gone.
-- To round or bevel an edge: `{"do":"edge","target":"Base","near":[20,0,10],"cut":"fillet","size":2}` adds a cutter that fits the edge nearest to `near`. `cut` is `fillet` or `chamfer`. Full circles are recognised. `"form":"Top of a box"` does all four sides of a face, `"form":"Corner"` finishes a corner. Then group the cutters with the part.
+- To round or bevel an edge: `{"do":"edge","target":"Base","near":[20,0,10],"cut":"fillet","size":2}` adds a cutter that fits the edge nearest to `near`. `cut` is `fillet` or `chamfer`. Full circles are recognised. `"form":"Top of a box"` does all four sides of a face, `"form":"Corner"` finishes a corner. Then group the cutters with the part. `"cut":"inside"` fills an inside corner instead, also between parts that only touch; `"form":"Around a box"` does all sides of a box.
 - `"all"` or `"*"` means every object. If an object is itself called "all", use its id.
 - A hole cuts only after it is grouped with a solid. Let it poke out 1 mm past each surface.
 

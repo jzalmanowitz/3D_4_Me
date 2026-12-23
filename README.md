@@ -9,7 +9,7 @@ Simple 3D design in your browser, running on your own server. Drag in shapes, tu
 - **Shapes:** 18 everyday solids including text, gears, stars and rounded boxes, plus freehand outlines
 - **Organic shapes:** Voronoi, Delaunay and honeycomb nets as panels, discs, tubes and balls; low-poly terrain; French curves; mushrooms with real gills
 - **Threads:** male, female, and a cutter that puts a threaded hole in your own part. NPT, BSPT, BSPP (G) and metric at true size, with an adjustable print gap
-- **Fillets and chamfers:** cutters that round or bevel an edge. Set the size, click the edges you want, and group. They fit straight edges, cylinder rims, holes, a whole box top and corners
+- **Fillets and chamfers:** cutters that round or bevel an edge. Set the size, click the edges you want, and group. They fit straight edges, cylinder rims, holes, a whole box top and corners. An inside fillet fills the corner where a wall or post meets a plate, for a stronger joint
 - **Holes and groups:** cut, join or keep only the overlap; ungroup at any time to change the parts
 - **Exact control:** drag handles or type sizes (`25.4`, `1in`, `20+2.5`), with snapping, align, mirror, measure, and a workplane you can place on any face
 - **Surface bumps that print:** knurl, bricks, wood, honeycomb and more, or your own picture as a height map. They are real geometry, so they are in the STL

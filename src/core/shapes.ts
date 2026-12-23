@@ -1,6 +1,6 @@
 import type { ManifoldToplevel, Manifold, CrossSection } from 'manifold-3d';
 import type { Params, Vec3 } from './types';
-import { buildCutter, CORNER, cutterAnchor, cutterSize, FORMS, isRim, STRAIGHT, TOP } from './cutter';
+import { buildCutter, CORNER, cutterAnchor, cutterSize, formOf, FORMS, FRAME, INSIDE_FORMS, isRim, STRAIGHT, TOP } from './cutter';
 import { textContours, FONT_NAMES } from './fonts';
 import { lattice, type Pattern } from './lattice';
 import { CURVES, frenchCurve, mushroom, MUSHROOM_PARTS } from './organic';
@@ -94,8 +94,9 @@ const threadSize = (isFemale: boolean) => (m: ManifoldToplevel, p: Params, s: Ve
 const THREAD_HINT = 'Width follows the standard; only the height can change. Print a short test piece first. Not for gas or pressure.';
 
 function edgeCutter(kind: string, label: string, color: string, size: Vec3, own: ParamDef[], end: ParamDef[]): ShapeDef {
-  return { kind, label, color, size, family: 'Edge cutters', cuts: () => true, build: buildCutter(kind), natural: cutterSize(kind), anchor: cutterAnchor(kind), hint: 'Set the size, then put it on an edge. Group it with the part to cut.',
-    params: [pick('form', 'For', FORMS), ...own, when(num('dia', 'Width of the round (mm)', 20, 0.5, 2000, 0.1), isRim), when(int('sides', 'Sides', 48, 3, 360), isRim), when(num('w', 'Box width (mm)', 20, 0.5, 2000, 0.1), p => p.form === TOP), when(num('d', 'Box depth (mm)', 20, 0.5, 2000, 0.1), p => p.form === TOP),
+  const cove = kind === 'cove', boxy = (p: Params) => [TOP, FRAME].includes(formOf(p));
+  return { kind, label, color, size, family: 'Edges', ...(cove ? {} : { cuts: () => true }), build: buildCutter(kind), natural: cutterSize(kind), anchor: cutterAnchor(kind), hint: cove ? 'Fills an inside corner to make a joint stronger. Set the size, put it in the corner, then group.' : 'Set the size, then put it on an edge. Group it with the part to cut.',
+    params: [pick('form', 'For', cove ? INSIDE_FORMS : FORMS), ...own, when(num('dia', 'Width of the round (mm)', 20, 0.5, 2000, 0.1), isRim), when(int('sides', 'Sides', 48, 3, 360), isRim), when(num('w', 'Box width (mm)', 20, 0.5, 2000, 0.1), boxy), when(num('d', 'Box depth (mm)', 20, 0.5, 2000, 0.1), boxy),
       when(num('corner', 'Angle of the edge °', 90, 20, 170, 1), p => p.form === STRAIGHT || isRim(p)), ...end] };
 }
 export const SHAPES: ShapeDef[] = [
@@ -170,6 +171,7 @@ export const SHAPES: ShapeDef[] = [
     params: [pick('part', 'Part', MUSHROOM_PARTS), int('gills', 'Gills', 36, 8, 120), num('thin', 'Gill thickness (mm)', 1, 0.4, 6, 0.1), int('short', 'Short gills between', 1, 0, 2), num('wave', 'Wavy %', 25, 0, 100, 1), num('skin', 'Cap thickness (mm)', 3, 0.6, 30), num('stem', 'Stem width %', 26, 5, 70, 1)] },
   edgeCutter('fillet', 'Fillet cutter', '#19b5c9', [3.5, 20, 3.5], [num('r', 'Radius (mm)', 3, 0.1, 100, 0.1)], [int('steps', 'Smoothness', 12, 1, 48)]),
   edgeCutter('chamfer', 'Chamfer cutter', '#7a86d6', [2.5, 20, 2.5], [num('r', 'Width (mm)', 2, 0.1, 100, 0.1), when(num('ratio', 'Height (% of width)', 100, 10, 500, 5), p => p.form !== CORNER)], []),
+  edgeCutter('cove', 'Inside fillet', '#3aa66a', [3.05, 20, 3.05], [pick('style', 'Style', ['Round', 'Slanted']), num('r', 'Size (mm)', 3, 0.1, 100, 0.1), when(num('ratio', 'Other side (% of size)', 100, 10, 500, 5), p => p.style === 'Slanted' && p.form !== CORNER)], [when(int('steps', 'Smoothness', 12, 1, 48), p => p.style === 'Round' || p.form === FRAME)]),
   { kind: 'malethread', label: 'Male thread', color: '#7d8590', size: [27.2, 24, 20], family: 'Threads', hint: THREAD_HINT, build: male, natural: threadSize(false),
     params: [...THREAD, num('bore', 'Hole through (mm)', 0, 0, 60), num('grip', 'Hex grip height (mm)', 6, 0, 50)] },
   { kind: 'femalethread', label: 'Female thread', color: '#a0522d', size: [33, 29, 14], family: 'Threads', hint: THREAD_HINT, build: female, natural: threadSize(true), cuts: p => p.form === CUTTER,

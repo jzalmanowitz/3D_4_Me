@@ -130,7 +130,7 @@ export class Viewport {
   private caster(e: { clientX: number; clientY: number }) { const r = this.el.getBoundingClientRect(), c = new THREE.Raycaster(); this.camera.updateMatrixWorld(); c.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), this.camera); return c; }
   onEdge = (_id: string, _at: Vec3) => {};
   private pick(e: PointerEvent | MouseEvent, solid = false): Hit | null {
-    const skip = new Set(solid ? this.store.nodes.filter(n => n.hole).map(n => n.id) : []);
+    const skip = new Set(solid ? this.store.nodes.filter(n => n.hole || n.kind === 'cove').map(n => n.id) : []);
     this.group.updateMatrixWorld(true); const hit = this.caster(e).intersectObjects([...this.items.values()].filter(i => i.mesh.visible && !skip.has(i.mesh.userData.id)).map(i => i.mesh), false)[0]; if (!hit) return null;
     const o = hit.object as THREE.Mesh, normal = hit.face!.normal.clone().applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(o.matrixWorld)).normalize(); return { id: o.userData.id, point: hit.point, normal };
   }

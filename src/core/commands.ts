@@ -1,8 +1,8 @@
 import type { Manifold } from 'manifold-3d';
 import { Euler, Quaternion } from 'three';
 import { bounds, boundsOf, volume, worldSolid } from './engine';
-import { CORNER, FORMS } from './cutter';
-import { fitCutter } from './edges';
+import { CORNER, FORMS, INSIDE_FORMS } from './cutter';
+import { fitCutter, touching } from './edges';
 import { MAX_TEXT, missingChars } from './fonts';
 import * as ops from './ops';
 import { shapeDef, SHAPES, SKETCH } from './shapes';
@@ -44,7 +44,7 @@ export const HELP = {
     edge: { do: 'edge', target: 'Base', near: [10, 0, 20], cut: 'fillet', size: 2, name: 'Round front' },
     measure: { do: 'measure', target: 'A', other: 'B (optional: gives the gap and whether they overlap)' },
   },
-  tips: ['A hole only cuts once it is grouped with a solid.', 'Make holes poke out past the surface they cut (e.g. 1 mm each side) so no thin skin is left.', 'Give objects names so later commands can find them.', 'To pattern any shape with voronoi, delaunay or honeycomb, put the panel over it and group with mode overlap.', 'For a threaded hole in your own part: add femalethread with form "Hole cutter", leave its top 1 mm above the surface, and group it with the part. Threads keep their true width; only height can be set.', `To round or bevel an edge use edge: it finds the edge of the target nearest to "near", and adds a fillet or chamfer cutter (a hole) that fits it. Full circles are recognised. Then group the cutters with the part. Set form to "Top of a box" for all four sides of a face at once, or "${CORNER}" to finish a corner where three rounded edges meet.`],
+  tips: ['A hole only cuts once it is grouped with a solid.', 'Make holes poke out past the surface they cut (e.g. 1 mm each side) so no thin skin is left.', 'Give objects names so later commands can find them.', 'To pattern any shape with voronoi, delaunay or honeycomb, put the panel over it and group with mode overlap.', 'For a threaded hole in your own part: add femalethread with form "Hole cutter", leave its top 1 mm above the surface, and group it with the part. Threads keep their true width; only height can be set.', `To round or bevel an edge use edge: it finds the edge of the target nearest to "near", and adds a fillet or chamfer cutter (a hole) that fits it. Full circles are recognised. Then group the cutters with the part. Set form to "Top of a box" for all four sides of a face at once, or "${CORNER}" to finish a corner where three rounded edges meet.`, 'To strengthen an inside corner use edge with cut "inside": it adds a solid that fills the corner nearest to "near". Parts that touch the target are taken into account, so it works for a post standing on a plate before they are grouped. Set form to "Around a box" for all sides of a box at once, and params: {style: "Slanted"} for a flat brace.'],
   texture: { about: 'Raised or carved surface patterns. They are real geometry, so they are in the STL and they print. Use with add or change; texture: null removes it.', example: { do: 'change', target: 'Grip', texture: { pattern: 'Knurl', depth: 0.8, scale: 4, on: 'Sides', carve: false } }, patterns: PATTERN_NAMES.filter(p => p !== 'Picture'), on: PLACES, scale: 'mm per repeat, 0.5 to 200', depth: 'mm, 0.05 to 20', tip: 'For a 0.4 mm nozzle use scale 2 or more and depth 0.4 or more. A picture can only be added by hand in the side panel.' },
   finish: `Screen look only, never in the STL: ${FINISHES.join(', ')}`,
   /** Worked out on first use: some starting sizes follow the text or the thread standard. */
@@ -152,8 +152,9 @@ export function runCommands(start: Node[], input: unknown, selected: string[] = 
       case 'align': { const f = open(c.targets), w = ['min', 'centre', 'max'].indexOf(String(c.to).replace('center', 'centre')) as 0 | 1 | 2; if (w < 0) throw new Error('"to" must be min, centre or max'); return swap(ops.align(f, WORLD, axisOf(c.axis), w, c.with === undefined ? undefined : boundsOf(find(c.with), WORLD))); }
       case 'mirror': { const f = open(c.target), p = centre(f); return swap(f.map(n => ops.mirror(n, WORLD, axisOf(c.axis), p))); }
       case 'edge': {
-        const f = find(c.target), cut = c.cut ?? 'fillet', near = vec(c.near, 'near') as Vec3; if (f.length !== 1 || f[0].hole) throw new Error('"target" must be one solid object'); if (cut !== 'fillet' && cut !== 'chamfer') throw new Error('"cut" must be fillet or chamfer'); if (c.form !== undefined && !FORMS.includes(String(c.form))) throw new Error(`"form" must be one of: ${FORMS.join(', ')}`);
-        const n = fitCutter(applyFields(ops.createNode(shapeDef(cut)!), { do: '', name: c.name, params: { ...(c.params as object), ...(c.size === undefined ? {} : { r: c.size }), ...(c.form === undefined ? {} : { form: c.form }) } }, true), f[0], near); return trade([], [n])[0];
+        const f = find(c.target), cut = c.cut ?? 'fillet', near = vec(c.near, 'near') as Vec3; if (f.length !== 1 || f[0].hole) throw new Error('"target" must be one solid object'); if (cut !== 'fillet' && cut !== 'chamfer' && cut !== 'inside') throw new Error('"cut" must be fillet or chamfer (outside edges), or inside'); const forms = cut === 'inside' ? INSIDE_FORMS : FORMS; if (c.form !== undefined && !forms.includes(String(c.form))) throw new Error(`"form" must be one of: ${forms.join(', ')}`);
+        const near2 = cut === 'inside' ? touching(f[0], nodes) : f, whole = near2.length > 1 ? ops.group(near2) : f[0];
+        const n = fitCutter(applyFields(ops.createNode(shapeDef(cut === 'inside' ? 'cove' : cut)!, WORLD, [0, 0, 0], cut === 'inside' ? { color: f[0].color } : {}), { do: '', name: c.name, params: { ...(c.params as object), ...(c.size === undefined ? {} : { r: c.size }), ...(c.form === undefined ? {} : { form: c.form }) } }, true), whole, near); return trade([], [n])[0];
       }
       case 'drop': return swap(open(c.target).map(n => ops.dropToPlane(n, WORLD)));
       default: { // measure

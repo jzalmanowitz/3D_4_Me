@@ -1,7 +1,7 @@
 import { boundsOf, quickBoundsOf } from '../core/engine';
 import { fromDoc, toDoc, type Format } from '../core/io';
 import * as ops from '../core/ops';
-import { fitCutter } from '../core/edges';
+import { fitCutter, touching } from '../core/edges';
 import { shapeDef, SHAPES, type ShapeDef } from '../core/shapes';
 import { uid, WORLD, type Node, type Vec3 } from '../core/types';
 import { api, ApiError, type Meta } from './api';
@@ -62,18 +62,18 @@ export async function openEditor(root: HTMLElement, id: string): Promise<() => P
   let fitting: { cutter: Node; used: boolean; placed: string[]; parts: Set<string>; bar: HTMLElement } | null = null;
   const startEdges = () => {
     if (view.mode === 'edge') return view.setMode('edge'); const n = store.selected[0]; if (store.selected.length !== 1 || !shapeDef(n.kind)?.anchor || n.locked) throw new Error('Select one fillet or chamfer cutter first');
-    const bar = h('div', { class: 'edge-bar', role: 'status' }, h('span', {}, n.params.form === 'Corner' ? 'Click near a corner. Click more corners to add more.' : 'Click an edge of a part. Click more edges to add more.'), h('button', { class: 'primary', onclick: () => run('edge') }, 'Done')); view.setMode('edge'); view.el.append(bar); fitting = { cutter: n, used: false, placed: [], parts: new Set(), bar };
+    const bar = h('div', { class: 'edge-bar', role: 'status' }, h('span', {}, n.params.form === 'Corner' ? 'Click near a corner. Click more corners to add more.' : n.kind === 'cove' ? 'Click an inside corner, where two faces meet. Click more to add more.' : 'Click an edge of a part. Click more edges to add more.'), h('button', { class: 'primary', onclick: () => run('edge') }, 'Done')); view.setMode('edge'); view.el.append(bar); fitting = { cutter: n, used: false, placed: [], parts: new Set(), bar };
   };
   const onEdge = async (id: string, at: Vec3) => {
     const f = fitting, part = store.nodes.find(n => n.id === id); if (!f || !part) return;
     try {
-      await work.settle([part]); if (fitting !== f) return; const src = store.nodes.find(n => n.id === f.cutter.id) ?? f.cutter, n = fitCutter(f.used ? { ...ops.clone(src), params: { ...src.params, form: f.cutter.params.form } } : src, part, at);
+      const near = f.cutter.kind === 'cove' ? touching(part, store.nodes) : [part]; await work.settle(near); const whole = near.length > 1 ? await work.group(near, 'union') : part; if (fitting !== f) return; const src = store.nodes.find(n => n.id === f.cutter.id) ?? f.cutter, n = fitCutter(f.used ? { ...ops.clone(src), params: { ...src.params, form: f.cutter.params.form } } : src, whole, at); if (n.kind === 'cove') n.color = part.color;
       const same = store.nodes.find(o => f.placed.includes(o.id) && o.kind === n.kind && [0, 1, 2].every(i => Math.abs(o.pos[i] - n.pos[i]) < 0.01) && [0, 1, 2].every(i => Math.abs(o.size[i] - n.size[i]) < 0.01));
       if (same) { f.placed = f.placed.filter(i => i !== same.id); store.commit(store.nodes.filter(o => o !== same), f.placed); return; }
-      f.placed.push(n.id); f.parts.add(id); store.commit([...store.nodes.filter(o => o.id !== n.id), n], [...f.placed]); f.used = true;
+      f.placed.push(n.id); near.forEach(o => f.parts.add(o.id)); store.commit([...store.nodes.filter(o => o.id !== n.id), n], [...f.placed]); f.used = true;
     } catch (e) { if (!(e instanceof work.Cancelled)) fail(e); }
   };
-  const endEdges = () => { const f = fitting; if (!f || view.mode === 'edge') return; fitting = null; f.bar.remove(); if (!f.placed.length) return; store.select([...f.parts, ...f.placed].filter(i => store.nodes.some(n => n.id === i))); toast('Press Group to cut the edges. To change a size first, click a cutter.'); };
+  const endEdges = () => { const f = fitting; if (!f || view.mode === 'edge') return; fitting = null; f.bar.remove(); if (!f.placed.length) return; store.select([...f.parts, ...f.placed].filter(i => store.nodes.some(n => n.id === i))); toast(f.cutter.kind === 'cove' ? 'Press Group to join it all. To change a size first, click a fillet.' : 'Press Group to cut the edges. To change a size first, click a cutter.'); };
   const insert = (nodes: Node[]) => { const f = store.frame, moved = f === WORLD ? nodes : nodes.map(n => { const q = new QuaternionLike(f.quat); return { ...n, pos: ops.tidy(ops.fromFrame(f, n.pos)), quat: q.times(n.quat) }; }); put(moved.map(freshIds)); };
   const importFiles = async (files: File[]) => { const out: Node[] = []; for (const f of files) try { say('Importing…'); await new Promise(r => setTimeout(r, 30)); out.push(...(await importFile(f))); } catch (e) { fail(new Error(`${f.name}: ${errorText(e)}`)); } say(dirty ? 'Unsaved changes' : 'Saved'); if (out.length) { insert(out); view.fit(); } };
   const actions: Record<string, () => unknown> = {
