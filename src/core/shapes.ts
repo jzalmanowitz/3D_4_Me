@@ -1,5 +1,6 @@
 import type { ManifoldToplevel, Manifold, CrossSection } from 'manifold-3d';
 import type { Params, Vec3 } from './types';
+import { buildCutter, CORNER, cutterAnchor, cutterSize, FORMS, isRim, STRAIGHT, TOP } from './cutter';
 import { textContours, FONT_NAMES } from './fonts';
 import { lattice, type Pattern } from './lattice';
 import { CURVES, frenchCurve, mushroom, MUSHROOM_PARTS } from './organic';
@@ -19,6 +20,8 @@ export interface ShapeDef {
   natural?(m: ManifoldToplevel, p: Params, size: Vec3, changed: string[] | null): Vec3;
   /** True when these settings make a cutter, which starts out as a hole. */
   cuts?(p: Params): boolean;
+  /** The point that stays put when settings change, measured from the middle of the shape. */
+  anchor?(m: ManifoldToplevel, p: Params, size: Vec3): Vec3;
   /** Returns any solid; the engine then fits it exactly to `size`. */
   build(m: ManifoldToplevel, p: Params, s: Vec3): Manifold;
 }
@@ -90,6 +93,11 @@ const threadSize = (isFemale: boolean) => (m: ManifoldToplevel, p: Params, s: Ve
 };
 const THREAD_HINT = 'Width follows the standard; only the height can change. Print a short test piece first. Not for gas or pressure.';
 
+function edgeCutter(kind: string, label: string, color: string, size: Vec3, own: ParamDef[], end: ParamDef[]): ShapeDef {
+  return { kind, label, color, size, family: 'Edge cutters', cuts: () => true, build: buildCutter(kind), natural: cutterSize(kind), anchor: cutterAnchor(kind), hint: 'Set the size, then put it on an edge. Group it with the part to cut.',
+    params: [pick('form', 'For', FORMS), ...own, when(num('dia', 'Width of the round (mm)', 20, 0.5, 2000, 0.1), isRim), when(int('sides', 'Sides', 48, 3, 360), isRim), when(num('w', 'Box width (mm)', 20, 0.5, 2000, 0.1), p => p.form === TOP), when(num('d', 'Box depth (mm)', 20, 0.5, 2000, 0.1), p => p.form === TOP),
+      when(num('corner', 'Angle of the edge °', 90, 20, 170, 1), p => p.form === STRAIGHT || isRim(p)), ...end] };
+}
 export const SHAPES: ShapeDef[] = [
   { kind: 'box', label: 'Box', color: '#e4572e', size: [20, 20, 20],
     params: [num('radius', 'Edge radius', 0, 0, 50), { key: 'edges', label: 'Round', type: 'select', options: ['All edges', 'Upright only'], def: 'All edges' }, int('steps', 'Smoothness', 6, 1, 20)],
@@ -160,6 +168,8 @@ export const SHAPES: ShapeDef[] = [
   { kind: 'mushroom', label: 'Mushroom gills', color: '#d98c5f', size: [60, 60, 60], family: 'Organic', build: mushroom, hint: 'To print a cap, turn it upside down so the gills face up.',
     natural: (_m, p, s, changed) => (changed?.includes('part') ? [s[0], s[1], s[0] * (p.part === MUSHROOM_PARTS[0] ? 1 : p.part === MUSHROOM_PARTS[1] ? 0.42 : 0.2)] : s),
     params: [pick('part', 'Part', MUSHROOM_PARTS), int('gills', 'Gills', 36, 8, 120), num('thin', 'Gill thickness (mm)', 1, 0.4, 6, 0.1), int('short', 'Short gills between', 1, 0, 2), num('wave', 'Wavy %', 25, 0, 100, 1), num('skin', 'Cap thickness (mm)', 3, 0.6, 30), num('stem', 'Stem width %', 26, 5, 70, 1)] },
+  edgeCutter('fillet', 'Fillet cutter', '#19b5c9', [3.5, 20, 3.5], [num('r', 'Radius (mm)', 3, 0.1, 100, 0.1)], [int('steps', 'Smoothness', 12, 1, 48)]),
+  edgeCutter('chamfer', 'Chamfer cutter', '#7a86d6', [2.5, 20, 2.5], [num('r', 'Width (mm)', 2, 0.1, 100, 0.1), when(num('ratio', 'Height (% of width)', 100, 10, 500, 5), p => p.form !== CORNER)], []),
   { kind: 'malethread', label: 'Male thread', color: '#7d8590', size: [27.2, 24, 20], family: 'Threads', hint: THREAD_HINT, build: male, natural: threadSize(false),
     params: [...THREAD, num('bore', 'Hole through (mm)', 0, 0, 60), num('grip', 'Hex grip height (mm)', 6, 0, 50)] },
   { kind: 'femalethread', label: 'Female thread', color: '#a0522d', size: [33, 29, 14], family: 'Threads', hint: THREAD_HINT, build: female, natural: threadSize(true), cuts: p => p.form === CUTTER,

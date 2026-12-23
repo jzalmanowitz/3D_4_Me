@@ -1,6 +1,8 @@
 import type { Manifold } from 'manifold-3d';
 import { Euler, Quaternion } from 'three';
 import { bounds, boundsOf, volume, worldSolid } from './engine';
+import { CORNER, FORMS } from './cutter';
+import { fitCutter } from './edges';
 import { MAX_TEXT, missingChars } from './fonts';
 import * as ops from './ops';
 import { shapeDef, SHAPES, SKETCH } from './shapes';
@@ -21,6 +23,7 @@ const KEYS: Record<string, string[]> = {
   list: [], add: ['shape', 'outline', ...FIELDS], change: ['target', ...FIELDS], move: ['target', 'by'], turn: ['target', 'axis', 'degrees'],
   group: ['targets', 'name', 'mode', 'color'], ungroup: ['target'], copy: ['target', 'by', 'times', 'name'], delete: ['target'], select: ['target'],
   align: ['targets', 'axis', 'to', 'with'], mirror: ['target', 'axis'], drop: ['target'], measure: ['target', 'other'],
+  edge: ['target', 'near', 'cut', 'size', 'form', 'name', 'params'],
 };
 const MAX_AT = 10_000;
 /** Nothing useful is more than ten metres away, and the view and exports lose precision out there. */
@@ -38,9 +41,10 @@ export const HELP = {
     group: { do: 'group', targets: ['Base', 'Screw hole'], name: 'Bracket', mode: 'join (default: solids join, holes cut) or overlap (keep the shared part)' }, ungroup: { do: 'ungroup', target: 'Bracket' },
     copy: { do: 'copy', target: 'Peg', by: [10, 0, 0], times: 4 }, delete: { do: 'delete', target: 'Peg' }, select: { do: 'select', target: 'Base' },
     align: { do: 'align', targets: ['A', 'B'], axis: 'x', to: 'min, centre or max', with: 'optional object that stays put' }, mirror: { do: 'mirror', target: 'Base', axis: 'x' }, drop: { do: 'drop', target: 'Base' },
+    edge: { do: 'edge', target: 'Base', near: [10, 0, 20], cut: 'fillet', size: 2, name: 'Round front' },
     measure: { do: 'measure', target: 'A', other: 'B (optional: gives the gap and whether they overlap)' },
   },
-  tips: ['A hole only cuts once it is grouped with a solid.', 'Make holes poke out past the surface they cut (e.g. 1 mm each side) so no thin skin is left.', 'Give objects names so later commands can find them.', 'To pattern any shape with voronoi, delaunay or honeycomb, put the panel over it and group with mode overlap.', 'For a threaded hole in your own part: add femalethread with form "Hole cutter", leave its top 1 mm above the surface, and group it with the part. Threads keep their true width; only height can be set.'],
+  tips: ['A hole only cuts once it is grouped with a solid.', 'Make holes poke out past the surface they cut (e.g. 1 mm each side) so no thin skin is left.', 'Give objects names so later commands can find them.', 'To pattern any shape with voronoi, delaunay or honeycomb, put the panel over it and group with mode overlap.', 'For a threaded hole in your own part: add femalethread with form "Hole cutter", leave its top 1 mm above the surface, and group it with the part. Threads keep their true width; only height can be set.', `To round or bevel an edge use edge: it finds the edge of the target nearest to "near", and adds a fillet or chamfer cutter (a hole) that fits it. Full circles are recognised. Then group the cutters with the part. Set form to "Top of a box" for all four sides of a face at once, or "${CORNER}" to finish a corner where three rounded edges meet.`],
   texture: { about: 'Raised or carved surface patterns. They are real geometry, so they are in the STL and they print. Use with add or change; texture: null removes it.', example: { do: 'change', target: 'Grip', texture: { pattern: 'Knurl', depth: 0.8, scale: 4, on: 'Sides', carve: false } }, patterns: PATTERN_NAMES.filter(p => p !== 'Picture'), on: PLACES, scale: 'mm per repeat, 0.5 to 200', depth: 'mm, 0.05 to 20', tip: 'For a 0.4 mm nozzle use scale 2 or more and depth 0.4 or more. A picture can only be added by hand in the side panel.' },
   finish: `Screen look only, never in the STL: ${FINISHES.join(', ')}`,
   /** Worked out on first use: some starting sizes follow the text or the thread standard. */
@@ -89,7 +93,7 @@ function applyFields(n: Node, c: Command, isNew: boolean): Node {
   if (c.size !== undefined) { const s = vec(c.size, 'size'); if (s.some(v => v < 0.01 || v > 10000)) throw new Error('Every size must be from 0.01 to 10000 mm'); n = { ...n, size: ops.sized(n, s as Vec3, null) }; }
   if (c.rotation !== undefined) { const [x, y, z] = vec(c.rotation, 'rotation').map(v => (v * Math.PI) / 180), q = new Quaternion().setFromEuler(new Euler(x, y, z, 'ZYX')); n = { ...n, quat: [q.x, q.y, q.z, q.w] }; }
   // Resizing or turning keeps the object where it stood unless told otherwise.
-  if (c.at !== undefined) n = place(n, vec(c.at, 'at', 2)); else if (isNew || c.size !== undefined || c.rotation !== undefined || c.params !== undefined) n = place(n, was);
+  if (c.at !== undefined) n = place(n, vec(c.at, 'at', 2)); else if (isNew || c.size !== undefined || c.rotation !== undefined || (c.params !== undefined && !shapeDef(n.kind)?.anchor)) n = place(n, was);
   return n;
 }
 
@@ -147,6 +151,10 @@ export function runCommands(start: Node[], input: unknown, selected: string[] = 
       case 'select': { const f = find(c.target); selection = f.map(n => n.id); return { selected: f.map(n => n.name) }; }
       case 'align': { const f = open(c.targets), w = ['min', 'centre', 'max'].indexOf(String(c.to).replace('center', 'centre')) as 0 | 1 | 2; if (w < 0) throw new Error('"to" must be min, centre or max'); return swap(ops.align(f, WORLD, axisOf(c.axis), w, c.with === undefined ? undefined : boundsOf(find(c.with), WORLD))); }
       case 'mirror': { const f = open(c.target), p = centre(f); return swap(f.map(n => ops.mirror(n, WORLD, axisOf(c.axis), p))); }
+      case 'edge': {
+        const f = find(c.target), cut = c.cut ?? 'fillet', near = vec(c.near, 'near') as Vec3; if (f.length !== 1 || f[0].hole) throw new Error('"target" must be one solid object'); if (cut !== 'fillet' && cut !== 'chamfer') throw new Error('"cut" must be fillet or chamfer'); if (c.form !== undefined && !FORMS.includes(String(c.form))) throw new Error(`"form" must be one of: ${FORMS.join(', ')}`);
+        const n = fitCutter(applyFields(ops.createNode(shapeDef(cut)!), { do: '', name: c.name, params: { ...(c.params as object), ...(c.size === undefined ? {} : { r: c.size }), ...(c.form === undefined ? {} : { form: c.form }) } }, true), f[0], near); return trade([], [n])[0];
+      }
       case 'drop': return swap(open(c.target).map(n => ops.dropToPlane(n, WORLD)));
       default: { // measure
         const [a] = find(c.target); if (c.other === undefined) return describe(a); const [b] = find(c.other), A = worldSolid(a), B = worldSolid(b), I = A.intersect(B);

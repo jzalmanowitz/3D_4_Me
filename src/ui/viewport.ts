@@ -12,7 +12,7 @@ import { Cancelled, prepare } from './work';
 
 interface Item { mesh: THREE.Mesh; edges: THREE.LineSegments | null; key: string; look: string; size: Vec3 }
 interface Hit { id: string; point: THREE.Vector3; normal: THREE.Vector3 }
-export type Mode = 'select' | 'plane' | 'measure' | 'align';
+export type Mode = 'select' | 'plane' | 'measure' | 'align' | 'edge';
 const V = (v: Vec3) => new THREE.Vector3(...v), arr = (v: THREE.Vector3): Vec3 => [v.x, v.y, v.z];
 
 export class Viewport {
@@ -126,9 +126,12 @@ export class Viewport {
 
   /* ---- maths ---- */
   private toScreen(p: THREE.Vector3) { const q = p.clone().project(this.camera); return new THREE.Vector3(((q.x + 1) / 2) * this.el.clientWidth, ((1 - q.y) / 2) * this.el.clientHeight, q.z); }
+  pagePoint(p: Vec3): number[] { this.camera.updateMatrixWorld(); const s = this.toScreen(V(p)), r = this.el.getBoundingClientRect(); return [Math.round(r.left + s.x), Math.round(r.top + s.y)]; }
   private caster(e: { clientX: number; clientY: number }) { const r = this.el.getBoundingClientRect(), c = new THREE.Raycaster(); this.camera.updateMatrixWorld(); c.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), this.camera); return c; }
-  private pick(e: PointerEvent | MouseEvent): Hit | null {
-    this.group.updateMatrixWorld(true); const hit = this.caster(e).intersectObjects([...this.items.values()].filter(i => i.mesh.visible).map(i => i.mesh), false)[0]; if (!hit) return null;
+  onEdge = (_id: string, _at: Vec3) => {};
+  private pick(e: PointerEvent | MouseEvent, solid = false): Hit | null {
+    const skip = new Set(solid ? this.store.nodes.filter(n => n.hole).map(n => n.id) : []);
+    this.group.updateMatrixWorld(true); const hit = this.caster(e).intersectObjects([...this.items.values()].filter(i => i.mesh.visible && !skip.has(i.mesh.userData.id)).map(i => i.mesh), false)[0]; if (!hit) return null;
     const o = hit.object as THREE.Mesh, normal = hit.face!.normal.clone().applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(o.matrixWorld)).normalize(); return { id: o.userData.id, point: hit.point, normal };
   }
   private onPlane(e: { clientX: number; clientY: number }, through: THREE.Vector3): THREE.Vector3 | null { const n = ops.frameAxis(this.store.frame, 2); return this.caster(e).ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(n, through), new THREE.Vector3()); }
@@ -155,7 +158,8 @@ export class Viewport {
     if (this.replaying) return;
     // A second finger means pinch: put the part back and let the camera controls have both fingers.
     if (this.busy && e.pointerType === 'touch' && this.touch) { const first = this.touch, back = this.before; this.stopDrag(); this.store.select(back); this.replaying = true; try { this.renderer.domElement.dispatchEvent(new PointerEvent('pointerdown', { pointerId: first.pointerId, pointerType: 'touch', clientX: first.clientX, clientY: first.clientY, button: 0, buttons: 1, isPrimary: true })); } finally { this.replaying = false; } return; }
-    this.before = this.store.selection; if (e.button !== 0 || this.busy) return; (e.target as HTMLElement).focus({ preventScroll: true }); const hit = this.pick(e), s = this.store;
+    this.before = this.store.selection; if (e.button !== 0 || this.busy) return; (e.target as HTMLElement).focus({ preventScroll: true }); const hit = this.pick(e, this.mode === 'edge'), s = this.store;
+    if (this.mode === 'edge') { if (hit) this.onEdge(hit.id, arr(hit.point)); return; }
     if (this.mode === 'plane') {
       if (!hit) s.setFrame(WORLD); else { const q = new THREE.Quaternion(); const z = new THREE.Vector3(0, 0, 1); if (hit.normal.z < -0.9999) q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI); else q.setFromUnitVectors(z, hit.normal); s.setFrame({ pos: ops.tidy(arr(hit.point)), quat: [q.x, q.y, q.z, q.w] }); }
       return this.setMode('select');
@@ -197,7 +201,7 @@ export class Viewport {
     if (this.busy) return; this.handleKey = key; this.handles = []; this.overlay.replaceChildren();
     const add = (el: HTMLElement, at: () => THREE.Vector3, shift?: [THREE.Vector3, number]) => { this.overlay.append(el); this.handles.push({ el, at, shift }); };
     if (this.rulePts.length) { this.rulePts.forEach(p => add(h('i', { class: 'dot' }), () => p)); if (this.rulePts.length > 1) { const [a, b] = this.rulePts, m = a.clone().add(b).multiplyScalar(0.5), d = b.clone().sub(a); add(h('div', { class: 'measure' }, h('b', {}, this.format(d.length())), ` X ${this.format(Math.abs(d.x))}  Y ${this.format(Math.abs(d.y))}  Z ${this.format(Math.abs(d.z))}`), () => m); } }
-    if (this.mode === 'measure' || this.mode === 'plane' || !free) return;
+    if (this.mode === 'measure' || this.mode === 'plane' || this.mode === 'edge' || !free) return;
     const fb = () => boundsOf(s.selected, f), at = (p: Vec3) => V(ops.fromFrame(f, p));
     if (this.mode === 'align') {
       if (sel.length < 2) return; const names = [['left', 'centre', 'right'], ['front', 'centre', 'back'], ['bottom', 'middle', 'top']];

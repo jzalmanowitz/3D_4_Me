@@ -1,6 +1,6 @@
 import { describe, HELP, runCommands } from '../core/commands';
 import { exportNodes } from '../core/io';
-import type { Node } from '../core/types';
+import type { Node, Vec3 } from '../core/types';
 import { errorText, h } from './dom';
 import type { Store } from './store';
 import type { Viewport } from './viewport';
@@ -9,7 +9,7 @@ import * as work from './work';
 interface Answer { ok: boolean; results?: unknown[]; error?: string }
 export interface Script {
   help(): typeof HELP; state(): object; run(commands: unknown): Answer; runAsync(commands: unknown): Promise<Answer>;
-  view(from?: string): string; undo(): object; redo(): object; save(): Promise<object>; check(): object;
+  view(from?: string): string; screen(point: Vec3): number[]; undo(): object; redo(): object; save(): Promise<object>; check(): object;
 }
 declare global { interface Window { app3d4me?: Script } }
 const VIEWS: Record<string, [number, number, number]> = { front: [0, -1, 0], back: [0, 1, 0], left: [-1, 0, 0], right: [1, 0, 0], top: [0, 0, 1], under: [0, 0, -1], corner: [-0.45, -0.85, 0.6] };
@@ -31,6 +31,8 @@ export function scripting(store: Store, view: Viewport, name: () => string, save
       } catch (e) { return { ok: false, error: e instanceof work.Cancelled ? 'Cancelled. Nothing was changed' : errorText(e) }; }
     },
     view(from = 'corner') { const v = VIEWS[from]; if (!v) return `Views: ${Object.keys(VIEWS).join(', ')}`; view.look(v); view.fit(); return `Showing ${from}`; },
+    /** Where a point of the design is on the page, for clicking on it. */
+    screen(point) { return view.pagePoint(point); },
     undo() { store.undo(); return this.state(); }, redo() { store.redo(); return this.state(); }, async save() { return { status: await save() }; },
     /** Things worth fixing before printing. */
     check() {

@@ -1,7 +1,8 @@
 import { boundsOf, quickBoundsOf } from '../core/engine';
 import { fromDoc, toDoc, type Format } from '../core/io';
 import * as ops from '../core/ops';
-import { SHAPES, type ShapeDef } from '../core/shapes';
+import { fitCutter } from '../core/edges';
+import { shapeDef, SHAPES, type ShapeDef } from '../core/shapes';
 import { uid, WORLD, type Node, type Vec3 } from '../core/types';
 import { api, ApiError, type Meta } from './api';
 import { ask, confirmBox, dialog, download, errorText, fail, fileName, h, icon, menu, pickFiles, toast, toggleTheme, versionTag } from './dom';
@@ -57,6 +58,22 @@ export async function openEditor(root: HTMLElement, id: string): Promise<() => P
     if (!at && store.frame === WORLD) for (let i = 0; i < 60; i++) { const a = i * 2.4, r = 6 * Math.sqrt(i) * 3; p = [Math.round(r * Math.cos(a)), Math.round(r * Math.sin(a)), 0]; const n = ops.createNode(d, store.frame, p), b = quickBoundsOf([n], WORLD); if (!store.nodes.some(o => { const c = quickBoundsOf([o], WORLD); return [0, 1, 2].every(k => c.min[k] < b.max[k] - 0.01 && c.max[k] > b.min[k] + 0.01); })) break; }
     put([ops.createNode(d, store.frame, p, hole ? { hole: true } : {})]);
   };
+  /* Laying cutters on edges: each click places one more; clicking the same edge again takes it off. */
+  let fitting: { cutter: Node; used: boolean; placed: string[]; parts: Set<string>; bar: HTMLElement } | null = null;
+  const startEdges = () => {
+    if (view.mode === 'edge') return view.setMode('edge'); const n = store.selected[0]; if (store.selected.length !== 1 || !shapeDef(n.kind)?.anchor || n.locked) throw new Error('Select one fillet or chamfer cutter first');
+    const bar = h('div', { class: 'edge-bar', role: 'status' }, h('span', {}, n.params.form === 'Corner' ? 'Click near a corner. Click more corners to add more.' : 'Click an edge of a part. Click more edges to add more.'), h('button', { class: 'primary', onclick: () => run('edge') }, 'Done')); view.setMode('edge'); view.el.append(bar); fitting = { cutter: n, used: false, placed: [], parts: new Set(), bar };
+  };
+  const onEdge = async (id: string, at: Vec3) => {
+    const f = fitting, part = store.nodes.find(n => n.id === id); if (!f || !part) return;
+    try {
+      await work.settle([part]); if (fitting !== f) return; const src = store.nodes.find(n => n.id === f.cutter.id) ?? f.cutter, n = fitCutter(f.used ? { ...ops.clone(src), params: { ...src.params, form: f.cutter.params.form } } : src, part, at);
+      const same = store.nodes.find(o => f.placed.includes(o.id) && o.kind === n.kind && [0, 1, 2].every(i => Math.abs(o.pos[i] - n.pos[i]) < 0.01) && [0, 1, 2].every(i => Math.abs(o.size[i] - n.size[i]) < 0.01));
+      if (same) { f.placed = f.placed.filter(i => i !== same.id); store.commit(store.nodes.filter(o => o !== same), f.placed); return; }
+      f.placed.push(n.id); f.parts.add(id); store.commit([...store.nodes.filter(o => o.id !== n.id), n], [...f.placed]); f.used = true;
+    } catch (e) { if (!(e instanceof work.Cancelled)) fail(e); }
+  };
+  const endEdges = () => { const f = fitting; if (!f || view.mode === 'edge') return; fitting = null; f.bar.remove(); if (!f.placed.length) return; store.select([...f.parts, ...f.placed].filter(i => store.nodes.some(n => n.id === i))); toast('Press Group to cut the edges. To change a size first, click a cutter.'); };
   const insert = (nodes: Node[]) => { const f = store.frame, moved = f === WORLD ? nodes : nodes.map(n => { const q = new QuaternionLike(f.quat); return { ...n, pos: ops.tidy(ops.fromFrame(f, n.pos)), quat: q.times(n.quat) }; }); put(moved.map(freshIds)); };
   const importFiles = async (files: File[]) => { const out: Node[] = []; for (const f of files) try { say('Importing…'); await new Promise(r => setTimeout(r, 30)); out.push(...(await importFile(f))); } catch (e) { fail(new Error(`${f.name}: ${errorText(e)}`)); } say(dirty ? 'Unsaved changes' : 'Saved'); if (out.length) { insert(out); view.fit(); } };
   const actions: Record<string, () => unknown> = {
@@ -70,7 +87,7 @@ export async function openEditor(root: HTMLElement, id: string): Promise<() => P
     all: () => store.select(store.nodes.filter(n => !n.hidden && !n.locked).map(n => n.id)), none: () => { if (view.mode !== 'select') view.setMode(view.mode); else store.select([]); },
     hole: () => store.replace(need(1).map(n => ({ ...n, hole: true }))), solid: () => store.replace(need(1).map(n => ({ ...n, hole: false }))),
     lock: () => { const s = store.selected, on = !s.some(n => n.locked); store.replace(s.map(n => ({ ...n, locked: on }))); }, hide: () => { const s = store.selected; store.replace(s.map(n => ({ ...n, hidden: true }))); store.select([]); }, show: () => store.commit(store.nodes.map(n => (n.hidden ? { ...n, hidden: false } : n))),
-    drop: () => store.replace(need(1).map(n => ops.dropToPlane(n, store.frame))), align: () => { if (view.mode !== 'align') need(2); view.setMode('align'); }, plane: () => { view.setMode('plane'); if (view.mode === 'plane') toast('Click a face to work on it, or empty space to go back to the base plane.'); }, measure: () => { view.setMode('measure'); if (view.mode === 'measure') toast('Click two points to measure between them.'); },
+    drop: () => store.replace(need(1).map(n => ops.dropToPlane(n, store.frame))), align: () => { if (view.mode !== 'align') need(2); view.setMode('align'); }, edge: startEdges, plane: () => { view.setMode('plane'); if (view.mode === 'plane') toast('Click a face to work on it, or empty space to go back to the base plane.'); }, measure: () => { view.setMode('measure'); if (view.mode === 'measure') toast('Click two points to measure between them.'); },
     fit: () => view.fit(), home: () => view.home(), ortho: () => { view.toggleOrtho(); bar(); }, sketch: () => openSketch(c => insert([sketchNode(c)])), import: async () => importFiles(await pickFiles(MODEL_TYPES)),
     part: async () => { const s = store.selected; if (!s.length) return; const name = await ask('Save as part', s.length === 1 ? s[0].name : 'My part'); if (!name) return; const b = boundsOf(s, WORLD), c = [-(b.min[0] + b.max[0]) / 2, -(b.min[1] + b.max[1]) / 2, -b.min[2]] as Vec3, n = s.map(x => ops.translate({ ...x, locked: false }, c)); const cover = s.length === 1 ? s[0] : ops.group(s.map(x => ({ ...x }))); await api.create('parts', name, toDoc(n, store.settings), pictures([cover])[0]); toast(`Saved "${name}" to My parts`); showParts(); },
   };
@@ -116,7 +133,7 @@ export async function openEditor(root: HTMLElement, id: string): Promise<() => P
   const side = inspector(store, run, n => openSketch(c => { const s = sketchNode(c); store.replace([{ ...n, params: s.params, size: [s.size[0], s.size[1], n.size[2]] }]); }, (n.params.contours as number[][][]) ?? []));
   root.replaceChildren(h('div', { class: 'editor' }, h('header', {}, h('a', { href: '#/', class: 'back', title: 'All designs', 'aria-label': 'All designs' }, icon('back'), h('img', { src: '/icon.svg', alt: '' })), h('div', { class: 'heading' }, title, status), tools, h('div', { class: 'end' }, more, exp)), palette, view.el, side));
   function bar() { const n = movable().length, g = movable().some(x => x.kind === 'group'), off: Record<string, boolean> = { undo: !store.canUndo, redo: !store.canRedo, duplicate: !n, delete: !n, group: n < 2, overlap: n < 2, ungroup: !g, align: n < 2, mirror: !n, drop: !n }; for (const b of tools.querySelectorAll<HTMLButtonElement>('[data-act]')) { const a = b.dataset.act!; b.disabled = !!off[a]; b.classList.toggle('on', a === view.mode); } persp.lastElementChild!.textContent = view.isOrtho ? 'Flat' : 'Perspective'; }
-  view.onMode = bar; bar();
+  view.onMode = () => { bar(); endEdges(); }; view.onEdge = onEdge; bar();
 
   /* ---- keyboard and drops ---- */
   const nudge = (e: KeyboardEvent) => { const s = movable(); if (!s.length) return false; const k = (store.settings.snap || 0.1) * (e.shiftKey ? 10 : 1), c = e.ctrlKey || e.metaKey, d: Record<string, Vec3> = { ArrowLeft: [-k, 0, 0], ArrowRight: [k, 0, 0], ArrowUp: c ? [0, 0, k] : [0, k, 0], ArrowDown: c ? [0, 0, -k] : [0, -k, 0] }; if (!d[e.key]) return false; store.replace(s.map(n => ops.translateIn(n, store.frame, d[e.key]))); return true; };

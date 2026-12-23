@@ -14,7 +14,7 @@ export const fromFrame = (f: Frame, p: Vec3): Vec3 => v3(V(p).applyMatrix4(nodeM
 
 /** New shape resting on the workplane at (x, y) in workplane coordinates. */
 export function createNode(def: ShapeDef, frame: Frame = WORLD, at: Vec3 = [0, 0, 0], extra: Partial<Node> = {}): Node {
-  let n: Node = { id: uid(), name: def.label, kind: def.kind, pos: [0, 0, 0], quat: frame.quat, size: def.size, color: def.color, hole: false, params: defaultParams(def), ...extra };
+  let n: Node = { id: uid(), name: def.label, kind: def.kind, pos: [0, 0, 0], quat: frame.quat, size: def.size, color: def.color, hole: !!def.cuts?.(defaultParams(def)), params: defaultParams(def), ...extra };
   if (def.kind === 'text') n = { ...n, size: naturalSize(n, n.size) };
   else if (!extra.size) n = { ...n, size: sized(n, n.size, []) };
   return { ...n, pos: tidy(fromFrame(frame, [at[0], at[1], at[2] + n.size[2] / 2])) };
@@ -32,7 +32,9 @@ export function setParams(n: Node, p: Params): Node {
   const next = { ...n, params: { ...n.params, ...p } };
   if (n.kind !== 'text') {
     const def = shapeDef(n.kind), size = sized(next, n.size, Object.keys(p).filter(k => p[k] !== n.params[k])); if (!def?.natural) return next;
-    const cut = def.cuts?.(next.params), was = def.cuts?.(n.params), up = new Vector3(0, 0, (size[2] - n.size[2]) / 2).applyQuaternion(Q(n.quat));
+    const cut = def.cuts?.(next.params), was = def.cuts?.(n.params), up = new Vector3(0, 0, (size[2] - n.size[2]) / 2);
+    // A cutter that lies on an edge stays on that edge.
+    if (def.anchor && next.params.form === n.params.form) { up.copy(V(def.anchor(wasm(), n.params, n.size)).sub(V(def.anchor(wasm(), next.params, size)))); if (n.flip) up.x *= -1; } up.applyQuaternion(Q(n.quat));
     return { ...next, size, pos: tidy(v3(V(n.pos).add(up))), hole: cut === was ? n.hole : !!cut };
   }
   const before = naturalSize(n, n.size), after = naturalSize(next, n.size);
