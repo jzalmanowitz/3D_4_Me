@@ -64,3 +64,7 @@ npm run build && npm i --no-save playwright && npm run e2e build   # browser tes
 ## Credits
 
 Built on [Manifold](https://github.com/elalish/manifold), [three.js](https://threejs.org), [opentype.js](https://opentype.js.org) and [fflate](https://github.com/101arrowz/fflate), with fonts under the Open Font License. Licences are in [licenses.txt](public/licenses.txt). 3D_4_Me itself is [MIT licensed](LICENSE). It is an independent project, not connected to any other 3D design product.
+
+## License
+
+[PolyForm Noncommercial 1.0.0](LICENSE). Use it, change it and share it for free for any noncommercial purpose. Selling it, or using it commercially, is not allowed. The libraries and fonts it is built on keep their own licenses, listed in `public/licenses.txt`.
