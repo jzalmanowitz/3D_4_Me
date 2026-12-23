@@ -1,5 +1,6 @@
 import { runCommands, type Outcome } from './commands';
 import { adopt, baseKey, isReady, isSlow, meshStore, pack, type Packed } from './engine';
+import { draw, drawnBuffers, keepDrawn, type Drawn } from './look';
 import { exportNodes, imageIds, meshIds, type Format } from './io';
 import * as ops from './ops';
 import { imageStore, type HeightImage } from './texture';
@@ -16,7 +17,7 @@ type Wire = Omit<Node, 'children'> & { children?: Wire[] | number };
 type Solids = [index: number, solid: Packed][];
 interface Goods { meshes: [string, MeshData][]; images: [string, HeightImage][] }
 export interface Request extends Goods { work: Work; nodes: Node[]; solids: Solids }
-export interface Reply extends Goods { nodes: Wire[]; solids: Solids; selection?: string[] | null; results?: unknown[]; file?: Uint8Array }
+export interface Reply extends Goods { nodes: Wire[]; solids: Solids; looks: [index: number, look: Drawn][]; selection?: string[] | null; results?: unknown[]; file?: Uint8Array }
 
 /** Every parts list inside these nodes, always in the same order. */
 const lists = (nodes: Node[]): Node[][] => nodes.flatMap(n => (n.children ? [n.children, ...lists(n.children)] : []));
@@ -39,11 +40,13 @@ export function perform(r: Request): Reply {
   else if (w.task === 'commands') { const o = runCommands(r.nodes, w.input, w.selected); nodes = o.nodes; extra = { selection: o.selection, results: o.results }; }
   else if (w.task === 'export') { extra.file = exportNodes(r.nodes, w.format); nodes = []; }
   const solids: Solids = nodes.flatMap((n, i) => (isSlow(n) && !sentIn.has(baseKey(n)) ? [[i, pack(n)] as [number, Packed]] : []));
-  return { nodes: toWire(nodes, known), solids, ...goods(nodes, had), ...extra };
+  // Shading and outlines take longer than handing them over, so they are made here too.
+  const looks: Reply['looks'] = solids.map(([i]) => [i, draw(nodes[i])]);
+  return { nodes: toWire(nodes, known), solids, looks, ...goods(nodes, had), ...extra };
 }
 /** Back on the page: take in the new solids and return the nodes. */
 export function receive(r: Reply, asked: Node[]): Node[] {
-  store(r); const nodes = fromWire(r.nodes, lists(asked)); for (const [i, p] of r.solids) adopt(nodes[i], p); return nodes;
+  store(r); const nodes = fromWire(r.nodes, lists(asked)); for (const [i, p] of r.solids) adopt(nodes[i], p); for (const [i, d] of r.looks) keepDrawn(nodes[i], d); return nodes;
 }
 /** Buffers to hand over instead of copying. Solids are always fresh copies; meshes are not. */
-export const buffers = (s: Solids, file?: Uint8Array): ArrayBuffer[] => [...s.flatMap(([, p]) => [p.v, p.t, p.from, p.to, p.runs, p.ids, p.faces].map(a => a.buffer as ArrayBuffer)), ...(file ? [file.buffer as ArrayBuffer] : [])];
+export const buffers = (s: Solids, looks: Reply['looks'] = [], file?: Uint8Array): ArrayBuffer[] => [...looks.flatMap(([, d]) => drawnBuffers(d)), ...s.flatMap(([, p]) => [p.v, p.t, p.from, p.to, p.runs, p.ids, p.faces].map(a => a.buffer as ArrayBuffer)), ...(file ? [file.buffer as ArrayBuffer] : [])];

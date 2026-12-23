@@ -2,6 +2,8 @@ import { Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import * as E from '../src/core/engine';
 import { HELP, runCommands } from '../src/core/commands';
+import { draw, drawn } from '../src/core/look';
+import { heavy } from '../src/ui/work';
 import * as ops from '../src/core/ops';
 import { ask, perform, receive, type Work } from '../src/core/remote';
 import { shapeDef } from '../src/core/shapes';
@@ -48,4 +50,13 @@ describe('problems found in testing', () => {
     expect(() => runCommands([], { do: 'add', shape: 'box', at: [1e12, 0, 0] })).toThrow(/too far/); expect(() => runCommands([mk('box', { name: 'b' })], { do: 'copy', target: 'b', by: [300, 0, 0], times: 100 })).toThrow(/too far/);
   });
   it('lists the sizes you really get', () => { for (const k of ['text', 'malethread', 'femalethread', 'frenchcurve', 'box']) { const got = (runCommands([], { do: 'add', shape: k }).results[0] as { size: number[] }).size; HELP.shapes[k].size.forEach((v, i) => expect(v).toBeCloseTo(got[i], 1)); } });
+  it('sends shading and outlines along, the same as the page would make', () => {
+    const n = mk('mushroom'), { r, nodes } = send({ task: 'solids' }, [n]), d = r.looks[0][1];
+    expect(drawn(nodes[0])).toBe(d); const own = draw(nodes[0]); expect(d.pos.length).toBe(own.pos.length); expect(d.nor.length).toBe(own.nor.length); expect(d.edges?.length).toBe(own.edges?.length);
+  });
+  it('knows which commands to run in the background', () => {
+    const m = [mk('mushroom')], b = [mk('box')]; send({ task: 'solids' }, m);
+    expect(heavy(m, { do: 'change', target: '*', params: { gills: 90 } })).toBe(true); expect(heavy(m, { do: 'move', target: '*', by: [1, 0, 0] })).toBe(false);
+    expect(heavy(b, { do: 'change', target: '*', size: [5, 5, 5] })).toBe(false); expect(heavy(b, { do: 'add', shape: 'text', params: { text: 'x'.repeat(400) } })).toBe(true);
+  });
 });

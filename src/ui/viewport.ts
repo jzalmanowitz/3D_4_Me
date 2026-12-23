@@ -4,7 +4,8 @@ import { isReady, isSlow, quickBounds as bounds, quickBoundsOf as boundsOf } fro
 import * as ops from '../core/ops';
 import { WORLD, type Node, type Vec3 } from '../core/types';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { applyTransform, buildGeometry, geometryKey, holeMaterial, lamps, solidMaterial } from './render';
+import { geometryKey } from '../core/look';
+import { applyTransform, buildGeometry, holeMaterial, lamps, solidMaterial } from './render';
 import type { Store } from './store';
 import { fail, h } from './dom';
 import { Cancelled, prepare } from './work';
@@ -12,7 +13,7 @@ import { Cancelled, prepare } from './work';
 interface Item { mesh: THREE.Mesh; edges: THREE.LineSegments | null; key: string; look: string; size: Vec3 }
 interface Hit { id: string; point: THREE.Vector3; normal: THREE.Vector3 }
 export type Mode = 'select' | 'plane' | 'measure' | 'align';
-const EDGE_LIMIT = 60000, V = (v: Vec3) => new THREE.Vector3(...v), arr = (v: THREE.Vector3): Vec3 => [v.x, v.y, v.z];
+const V = (v: Vec3) => new THREE.Vector3(...v), arr = (v: THREE.Vector3): Vec3 => [v.x, v.y, v.z];
 
 export class Viewport {
   readonly el: HTMLElement; mode: Mode = 'select'; onMode = () => {};
@@ -70,8 +71,8 @@ export class Viewport {
       const shape: Node = { ...n, flip: false }, bad = this.failed.has(key), wait = it?.key !== key && !bad && isSlow(shape) && !isReady(shape); if (wait) wanted.push(shape);
       if (!it || (it.key !== key && !wait && !bad) || it.look !== look) {
         try {
-          const keep = it && (it.key === key || wait || bad), geo = keep ? it!.mesh.geometry.clone() : wait || bad ? new THREE.BoxGeometry(1, 1, 1).toNonIndexed() : buildGeometry(n), mesh = new THREE.Mesh(geo, n.hole ? holeMaterial() : solidMaterial(n)); mesh.userData.id = n.id; mesh.castShadow = !n.hole && n.finish !== 'Glass'; mesh.receiveShadow = !n.hole;
-          const edges = !n.texture && geo.attributes.position.count / 3 < EDGE_LIMIT ? new THREE.LineSegments(new THREE.EdgesGeometry(geo, 32), new THREE.LineBasicMaterial({ transparent: true })) : null; if (edges) mesh.add(edges);
+          const keep = it && (it.key === key || wait || bad), { geo, edge } = keep ? { geo: it!.mesh.geometry.clone(), edge: it!.edges?.geometry.clone() ?? null } : wait || bad ? { geo: new THREE.BoxGeometry(1, 1, 1).toNonIndexed(), edge: new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)) } : buildGeometry(n), mesh = new THREE.Mesh(geo, n.hole ? holeMaterial() : solidMaterial(n)); mesh.userData.id = n.id; mesh.castShadow = !n.hole && n.finish !== 'Glass'; mesh.receiveShadow = !n.hole;
+          const edges = edge ? new THREE.LineSegments(edge, new THREE.LineBasicMaterial({ transparent: true })) : null; if (edges) mesh.add(edges);
           if (it) this.drop(it); it = { mesh, edges, key: keep ? it!.key : wait || bad ? '' : key, look, size: keep ? it!.size : wait || bad ? [1, 1, 1] : n.kind === 'group' && !n.texture ? n.baseSize! : n.size }; if (!it.key) (mesh.material as THREE.MeshStandardMaterial).setValues({ transparent: true, opacity: 0.25, vertexColors: false }); this.items.set(n.id, it); this.group.add(mesh);
         } catch (e) { this.failed.add(key); fail(e); continue; }
       }
