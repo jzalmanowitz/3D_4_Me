@@ -1,7 +1,7 @@
 import { defaultParams, SHAPES } from '../core/shapes';
 import type { Node } from '../core/types';
 import { api, me, type Person } from './api';
-import { dialog, fail, h, icon } from './dom';
+import { dialog, fail, h, icon, versionTag } from './dom';
 import { pictures } from './render';
 
 const LOOKS = ['star', 'heart', 'gear', 'torus', 'twist', 'dome', 'pyramid', 'paraboloid', 'sphere', 'box'], COLORS = ['#e4572e', '#f2a541', '#3aa66a', '#19b5c9', '#2d9cdb', '#8e5bd0', '#d9488b', '#7d8590'];
@@ -34,6 +34,6 @@ export async function openPeople(root: HTMLElement, picked: () => void) {
     const f = faces(all); if (!all.length) managing = false;
     root.replaceChildren(h('main', { class: 'people' }, h('div', { class: 'brand' }, h('img', { src: '/icon.svg', alt: '' }), '3D_4_Me'), h('h1', {}, managing ? 'Edit people' : all.length ? 'Who’s designing?' : 'Add the first person'), h('div', { class: 'who' },
       ...all.map((p, i) => h('button', { class: 'person', style: `--c:${p.color}`, 'aria-label': managing ? `Edit ${p.name}` : p.name, onclick: () => { if (managing) edit(p, all, reload); else { me.set(p.id); picked(); } } }, h('img', { src: f[i], alt: '' }), h('strong', {}, p.name), h('small', {}, managing ? 'Edit' : `${p.designs} design${p.designs === 1 ? '' : 's'}`))),
-      h('button', { class: 'person add', onclick: () => edit(null, all, reload) }, icon('plus'), h('strong', {}, 'Add person'))), all.length ? h('button', { onclick: () => { managing = !managing; draw(); } }, icon(managing ? 'back' : 'pen'), managing ? 'Done' : 'Edit people') : h('p', { class: 'hint' }, 'Everyone gets their own designs and parts. There are no passwords, so anyone here can open anyone’s.')));
+      h('button', { class: 'person add', onclick: () => edit(null, all, reload) }, icon('plus'), h('strong', {}, 'Add person'))), all.length ? h('button', { onclick: () => { managing = !managing; draw(); } }, icon(managing ? 'back' : 'pen'), managing ? 'Done' : 'Edit people') : h('p', { class: 'hint' }, 'Everyone gets their own designs and parts. There are no passwords, so anyone here can open anyone’s.'), versionTag()));
   }; draw();
 }

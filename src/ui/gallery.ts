@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS, type Doc } from '../core/types';
 import { api, type Meta, type Person } from './api';
 import { face } from './people';
 import { openShare } from './share';
-import { ask, confirmBox, dialog, download, errorText, fail, fileName, h, icon, menu, pickFiles, toast, toggleTheme } from './dom';
+import { ask, confirmBox, dialog, download, errorText, fail, fileName, h, icon, menu, pickFiles, toast, toggleTheme, versionTag } from './dom';
 import { importFile, MODEL_TYPES } from './files';
 import { pictures } from './render';
 import { group } from '../core/ops';
@@ -39,7 +39,7 @@ export async function openGallery(root: HTMLElement, hasPassword: boolean, perso
   search.oninput = draw; // Pick up things other people have just shared.
   const again = () => { if (!document.querySelector('dialog,.menu')) refresh().catch(() => {}); }; addEventListener('focus', again); const over = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); }, drop = (e: DragEvent) => { if (e.dataTransfer?.files.length) { e.preventDefault(); bring([...e.dataTransfer.files]); } }; addEventListener('dragover', over); addEventListener('drop', drop);
   const more = h('button', { 'aria-label': 'More', onclick: () => menu(more, [{ label: 'Download backup of these designs', icon: 'download', run: backup }, { label: 'Light or dark', icon: 'moon', run: toggleTheme }, ...(hasPassword ? [{ label: 'Sign out', icon: 'out', run: async () => { await api.logout(); location.reload(); } }] : [])]) }, icon('more'));
-  root.replaceChildren(h('div', { class: 'gallery' }, h('header', {}, h('div', { class: 'brand' }, h('img', { src: '/icon.svg', alt: '' }), '3D_4_Me'), search, binBtn, h('button', { onclick: async () => bring(await pickFiles(`${MODEL_TYPES},.3d4me,.zip`)) }, icon('upload'), 'Import'), h('button', { class: 'primary', onclick: () => api.create('designs', 'Untitled design', blank()).then(go, fail) }, icon('plus'), 'New design'), more, h('button', { class: 'whoami', title: 'Switch person', 'aria-label': `${person.name}: switch person`, onclick: leave }, face(person), person.name)), h('main', {}, head, grid, sharedBox))); draw();
+  root.replaceChildren(h('div', { class: 'gallery' }, h('header', {}, h('div', { class: 'brand' }, h('img', { src: '/icon.svg', alt: '' }), '3D_4_Me'), search, binBtn, h('button', { onclick: async () => bring(await pickFiles(`${MODEL_TYPES},.3d4me,.zip`)) }, icon('upload'), 'Import'), h('button', { class: 'primary', onclick: () => api.create('designs', 'Untitled design', blank()).then(go, fail) }, icon('plus'), 'New design'), more, h('button', { class: 'whoami', title: 'Switch person', 'aria-label': `${person.name}: switch person`, onclick: leave }, face(person), person.name)), h('main', {}, head, grid, sharedBox), versionTag())); draw();
   return async () => { removeEventListener('focus', again); removeEventListener('dragover', over); removeEventListener('drop', drop); };
 }
 function coverOf(d: Doc): string | undefined { try { const { nodes } = fromDoc(d); return nodes.length ? pictures([nodes.length === 1 ? nodes[0] : group(nodes)], 320)[0] : undefined; } catch { return undefined; } }

@@ -10,7 +10,7 @@ import '@fontsource/rubik/latin-400.css'; import '@fontsource/rubik/latin-500.cs
 import { initEngine } from './core/engine';
 import { FONT_NAMES, registerFont } from './core/fonts';
 import { api, me } from './ui/api';
-import { errorText, fail, h } from './ui/dom';
+import { errorText, fail, h, versionTag } from './ui/dom';
 import { openEditor } from './ui/editor';
 import { openGallery } from './ui/gallery';
 import { openPeople } from './ui/people';
@@ -23,7 +23,7 @@ async function loadEngine() {
 }
 function login() {
   const i = h('input', { type: 'password', autocomplete: 'current-password', 'aria-label': 'Password', required: true }), err = h('p', { class: 'err', role: 'alert' });
-  root.replaceChildren(h('form', { class: 'login', onsubmit: async (e: Event) => { e.preventDefault(); try { await api.login(i.value); route(); } catch (x) { err.textContent = errorText(x); i.select(); } } }, h('img', { src: '/icon.svg', alt: '' }), h('h1', {}, '3D_4_Me'), h('label', { class: 'field' }, 'Password', i), err, h('button', { class: 'primary' }, 'Sign in'))); i.focus();
+  root.replaceChildren(h('form', { class: 'login', onsubmit: async (e: Event) => { e.preventDefault(); try { await api.login(i.value); route(); } catch (x) { err.textContent = errorText(x); i.select(); } } }, h('img', { src: '/icon.svg', alt: '' }), h('h1', {}, '3D_4_Me'), h('label', { class: 'field' }, 'Password', i), err, h('button', { class: 'primary' }, 'Sign in'), versionTag())); i.focus();
 }
 async function route() {
   const mine = ++turn; const was = close; close = null; await was?.(); if (mine !== turn) return;

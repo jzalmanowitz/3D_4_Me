@@ -22,6 +22,9 @@ export function icon(name: string): SVGSVGElement {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'icon'); s.setAttribute('aria-hidden', 'true');
   const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', P[name] ?? ''); s.append(p); return s;
 }
+declare const __APP_VERSION__: string;
+/** The version comes from package.json at build time. */
+export const versionTag = () => h('footer', { class: 'version' }, `3D_4_Me v${__APP_VERSION__}`);
 export function toast(msg: string, kind: 'info' | 'error' = 'info') {
   const t = h('div', { class: `toast ${kind}` }, msg); document.getElementById('toasts')!.append(t);
   setTimeout(() => t.remove(), kind === 'error' ? 8000 : 4000);
