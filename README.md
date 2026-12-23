@@ -1,6 +1,6 @@
 # 3D_4_Me
 
-Simple 3D design in your browser, running on your own server. Drag in shapes, turn some into holes, group them, and export an STL for your printer. No accounts, no cloud, and it works without an internet connection.
+Simple 3D design in your browser, running on your own server. Drag in shapes, turn some into holes, group them, and export an STL for your printer. No cloud, no passwords to remember, and it works without an internet connection.
 
 ![Editor](docs/editor.png)
 
@@ -10,21 +10,21 @@ Simple 3D design in your browser, running on your own server. Drag in shapes, tu
 - **Holes and groups:** cut, join or keep only the overlap; ungroup at any time to change the parts
 - **Exact control:** drag handles or type sizes (`25.4`, `1in`, `20+2.5`), with snapping, align, mirror, measure, and a workplane you can place on any face
 - **Files:** import STL, OBJ, 3MF and SVG; export STL, 3MF with colours, OBJ and SVG. Small faults in imported meshes are repaired, and imported parts can be cut and grouped like any other
-- **Safe storage:** autosave, undo, earlier versions, trash, one-click backup of everything, and a warning when two tabs edit the same design
+- **Safe storage:** autosave, undo, earlier versions, trash, one-click backup, and a warning when two tabs edit the same design
+- **A place for everyone:** pick your name to get your own designs and parts, and send copies to each other
 - **Assistant friendly:** [exact text commands](docs/ASSISTANTS.md) that Claude and other browser assistants can use
 
-It does not do circuits, code blocks, simulations, or live editing by several people at once. Everyone who can open the page shares one library.
+It does not do circuits, code blocks, simulations, or live editing by several people at once. People are there to keep things tidy, not private: anyone who can open the page can pick any name.
 
 ## Run it
 
 With Docker:
 
 ```sh
-echo "APP_PASSWORD=choose-something" > .env
 docker compose up -d --build
 ```
 
-Open `http://your-server:8340`. Without Docker, use Node 20.19 or newer: `npm ci && npm run build && npm start`.
+Open `http://your-server:8340`. To put one password in front of the whole site, add `APP_PASSWORD=choose-something` to a `.env` file first. Without Docker, use Node 20.19 or newer: `npm ci && npm run build && npm start`.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -35,7 +35,7 @@ Open `http://your-server:8340`. Without Docker, use Node 20.19 or newer: `npm ci
 
 The server speaks plain HTTP. If it can be reached from outside your home network, set a password and put it behind a reverse proxy with HTTPS that sends `X-Forwarded-Proto`.
 
-**Backups:** copy the data folder, or use *More → Download backup of everything* on the front page. Designs are ordinary JSON files.
+**Backups:** copy the data folder, or use *More → Download backup of these designs* for one person's work. Designs are ordinary JSON files.
 
 **Bringing in work from other tools:** export it there as STL (or OBJ/3MF) and drop the files onto the front page. Each becomes a design. Imported models are meshes, so the original separate shapes and settings are not recovered.
 

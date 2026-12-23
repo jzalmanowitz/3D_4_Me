@@ -31,6 +31,14 @@ describe('server', () => {
     expect((await s.call('DELETE', `designs/${d.id}`)).status).toBe(409); await s.call('PUT', `designs/${d.id}`, { trashed: true });
     expect((await s.call('DELETE', `designs/${d.id}`)).status).toBe(200); expect((await s.call('GET', `designs/${d.id}`)).status).toBe(404);
   });
+  it('gives each person their own designs', async () => {
+    const p = await start(), old = (await p.call('POST', 'designs', { name: 'old', doc: doc() })).data, add = async (name: string) => (await p.call('POST', 'people', { name, color: '#e4572e', shape: 'gear' })).data;
+    const a = await add('Ann'), b = await add('Bo'), mine = async (id: string) => (await p.call('GET', `designs?owner=${id}`)).data.map((m: { name: string }) => m.name); expect(await mine(a.id)).toEqual(['old']); expect(await mine(b.id)).toEqual([]);
+    expect((await p.call('POST', 'people', { name: ' ann ' })).status).toBe(409); expect((await p.call('POST', 'people', { name: ' ' })).status).toBe(400); expect((await p.call('POST', 'designs', { doc: doc(), owner: 'zz' })).status).toBe(400);
+    await p.call('POST', `designs/${old.id}/copy`, { owner: b.id }); expect(await mine(b.id)).toEqual(['old']); await p.call('PUT', `designs/${old.id}`, { baseRev: 1, doc: doc() }); expect(await mine(a.id)).toEqual(['old']);
+    expect((await p.call('PUT', `people/${a.id}`, { name: 'Anna' })).data).toMatchObject({ name: 'Anna', shape: 'gear' }); expect((await p.call('DELETE', `people/${a.id}`, {})).status).toBe(409); expect((await p.call('DELETE', `people/${a.id}`, { moveTo: b.id })).status).toBe(200);
+    expect(await mine(b.id)).toEqual(['old', 'old']); expect((await p.call('GET', 'people')).data).toMatchObject([{ name: 'Bo', designs: 2 }]);
+  });
   it('rejects bad input', async () => {
     expect((await s.call('POST', 'designs', { doc: {} })).status).toBe(400); expect((await s.call('POST', 'designs', { doc: doc(['x'.repeat(6000)]) })).status).toBe(413);
     for (const p of ['designs/..%2f..', 'designs/zz', 'constructor', 'designs/0123456789abcdef']) expect((await s.call('GET', p)).status).toBe(404);

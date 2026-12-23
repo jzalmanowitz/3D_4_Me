@@ -30,6 +30,32 @@ export function createServer({ dataDir, staticDir = path.join(here, '../dist'), 
   const write = (file, data) => { const tmp = `${file}.${process.pid}.tmp`; fs.writeFileSync(tmp, data); fs.renameSync(tmp, file); };
   const readJSON = f => JSON.parse(fs.readFileSync(f, 'utf8'));
 
+  /* People are a convenience, not a security boundary: anyone who can open the page can pick anyone. */
+  const peopleFile = path.join(dataDir, 'people.json'), readPeople = () => (fs.existsSync(peopleFile) ? readJSON(peopleFile) : []);
+  const person = id => { const p = readPeople().find(x => x.id === id); if (!p) throw new HttpError(400, 'That person is no longer here. Go back and choose who is designing'); return p; };
+  const cleanPerson = (b, id) => {
+    const name = String(b.name ?? '').trim().slice(0, 40); if (!name) throw new HttpError(400, 'Type a name');
+    if (readPeople().some(p => p.id !== id && p.name.toLowerCase() === name.toLowerCase())) throw new HttpError(409, `There is already someone called ${name}`);
+    return { name, color: /^#[0-9a-f]{6}$/.test(b.color) ? b.color : '#2d9cdb', shape: /^[a-z]{1,20}$/.test(b.shape) ? b.shape : 'star' };
+  };
+  const owned = id => Object.values(stores).flatMap(s => s.list(id).map(m => [s, m]));
+  const people = {
+    list: () => readPeople().map(p => ({ ...p, designs: stores.designs.list(p.id).filter(m => !m.trashed).length })),
+    add(b) {
+      const all = readPeople(); if (all.length >= 50) throw new HttpError(400, 'There is no room for more people');
+      const p = { id: crypto.randomBytes(8).toString('hex'), ...cleanPerson(b) }; write(peopleFile, JSON.stringify([...all, p]));
+      // Designs saved before people existed go to the first person added.
+      if (!all.length) for (const s of Object.values(stores)) for (const m of s.list()) if (!m.owner) s.give(m.id, p.id);
+      return p;
+    },
+    edit(id, b) { const old = person(id), p = { ...old, ...cleanPerson({ ...old, ...b }, id) }; write(peopleFile, JSON.stringify(readPeople().map(x => (x.id === id ? p : x)))); return p; },
+    remove(id, b) {
+      person(id); const things = owned(id);
+      if (things.length) { if (!b.moveTo || b.moveTo === id) throw new HttpError(409, 'Choose who gets their designs first'); person(b.moveTo); for (const [s, m] of things) s.give(m.id, b.moveTo); }
+      write(peopleFile, JSON.stringify(readPeople().filter(x => x.id !== id))); return { ok: true };
+    },
+  };
+
   function store(kind) {
     const root = path.join(dataDir, kind), dir = id => path.join(root, id), at = (id, f) => path.join(root, id, f);
     const meta = id => { if (!ID.test(id) || !fs.existsSync(at(id, 'meta.json'))) throw new HttpError(404, 'Not found'); return readJSON(at(id, 'meta.json')); };
@@ -46,12 +72,12 @@ export function createServer({ dataDir, staticDir = path.join(here, '../dist'), 
     const checkDoc = d => { if (d?.format !== '3d4me' || !Array.isArray(d.nodes)) throw new HttpError(400, 'Not a 3D_4_Me design'); };
     return {
       meta, versions,
-      list: () => fs.readdirSync(root).filter(d => ID.test(d)).flatMap(id => { try { return [meta(id)]; } catch { return []; } }).sort((a, b) => b.updated - a.updated),
+      list: owner => fs.readdirSync(root).filter(d => ID.test(d)).flatMap(id => { try { return [meta(id)]; } catch { return []; } }).filter(m => !owner || m.owner === owner).sort((a, b) => b.updated - a.updated),
       create(b) {
-        checkDoc(b.doc);
+        checkDoc(b.doc); if (b.owner !== undefined) person(b.owner);
         const id = crypto.randomBytes(8).toString('hex'), now = Date.now();
         fs.mkdirSync(dir(id)); write(at(id, 'doc.json'), JSON.stringify(b.doc)); thumb(id, b.thumb);
-        return saveMeta({ id, name: name(b.name), created: now, updated: now, rev: 1, count: b.doc.nodes.length });
+        return saveMeta({ id, owner: b.owner, name: name(b.name), created: now, updated: now, rev: 1, count: b.doc.nodes.length });
       },
       doc: id => { meta(id); return readJSON(at(id, 'doc.json')); },
       update(id, b) {
@@ -67,11 +93,13 @@ export function createServer({ dataDir, staticDir = path.join(here, '../dist'), 
         }
         return saveMeta(m);
       },
-      copy(id) {
-        const m = meta(id), nid = crypto.randomBytes(8).toString('hex'), now = Date.now();
+      give: (id, owner) => saveMeta({ ...meta(id), owner }),
+      copy(id, owner) {
+        const m = meta(id); if (owner !== undefined) person(owner);
+        const nid = crypto.randomBytes(8).toString('hex'), now = Date.now();
         fs.mkdirSync(dir(nid));
         for (const f of ['doc.json', 'thumb.png']) if (fs.existsSync(at(id, f))) fs.copyFileSync(at(id, f), at(nid, f));
-        return saveMeta({ id: nid, name: name(`${m.name} copy`), created: now, updated: now, rev: 1, count: m.count });
+        return saveMeta({ id: nid, owner: owner ?? m.owner, name: owner && owner !== m.owner ? m.name : name(`${m.name} copy`), created: now, updated: now, rev: 1, count: m.count });
       },
       // Designs must go through the trash first; saved parts have no trash.
       remove(id) { const m = meta(id); if (kind === 'designs' && !m.trashed) throw new HttpError(409, 'Move the design to the trash first'); fs.rmSync(dir(id), { recursive: true }); },
@@ -111,16 +139,23 @@ export function createServer({ dataDir, staticDir = path.join(here, '../dist'), 
     }
     if (parts[0] === 'logout' && write) return send(req, res, 200, { ok: true }, { 'Set-Cookie': `s3d=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure}` });
     if (!authed(req)) throw new HttpError(401, 'Sign in first');
+    if (parts[0] === 'people') {
+      if (req.method === 'GET' && !parts[1]) return send(req, res, 200, people.list());
+      if (req.method === 'POST' && !parts[1]) return send(req, res, 201, people.add(await body(req)));
+      if (req.method === 'PUT' && parts[1]) return send(req, res, 200, people.edit(parts[1], await body(req)));
+      if (req.method === 'DELETE' && parts[1]) return send(req, res, 200, people.remove(parts[1], await body(req)));
+      throw new HttpError(405, 'Not allowed');
+    }
     const s = Object.hasOwn(stores, parts[0]) ? stores[parts[0]] : null, [, id, sub, v] = parts, m = req.method;
     if (!s) throw new HttpError(404, 'Not found');
     if (!id) {
-      if (m === 'GET') return send(req, res, 200, s.list());
+      if (m === 'GET') return send(req, res, 200, s.list(url.searchParams.get('owner')));
       if (m === 'POST') return send(req, res, 201, s.create(await body(req)));
     } else if (!sub) {
       if (m === 'GET') return send(req, res, 200, { ...s.meta(id), doc: s.doc(id) });
       if (m === 'PUT') { const b = await body(req); return send(req, res, 200, s.update(id, b)); }
       if (m === 'DELETE') { s.remove(id); return send(req, res, 200, { ok: true }); }
-    } else if (sub === 'copy' && m === 'POST') return send(req, res, 201, s.copy(id));
+    } else if (sub === 'copy' && m === 'POST') return send(req, res, 201, s.copy(id, (await body(req)).owner));
     else if (sub === 'versions' && m === 'GET') return send(req, res, 200, v ? s.version(id, v) : s.versions(id));
     else if (sub === 'thumb' && m === 'GET') {
       const f = s.thumbFile(id); if (!fs.existsSync(f)) throw new HttpError(404, 'Not found');

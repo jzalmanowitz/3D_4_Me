@@ -9,10 +9,11 @@ import mono from '@fontsource/jetbrains-mono/files/jetbrains-mono-latin-700-norm
 import '@fontsource/rubik/latin-400.css'; import '@fontsource/rubik/latin-500.css'; import '@fontsource/rubik/latin-700.css'; import './style.css';
 import { initEngine } from './core/engine';
 import { FONT_NAMES, registerFont } from './core/fonts';
-import { api } from './ui/api';
+import { api, me } from './ui/api';
 import { errorText, fail, h } from './ui/dom';
 import { openEditor } from './ui/editor';
 import { openGallery } from './ui/gallery';
+import { openPeople } from './ui/people';
 
 document.documentElement.dataset.theme = localStorage.getItem('theme') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 const root = document.getElementById('app')!; let close: (() => Promise<void>) | null = null, hasPassword = false, turn = 0;
@@ -27,8 +28,10 @@ function login() {
 async function route() {
   const mine = ++turn; const was = close; close = null; await was?.(); if (mine !== turn) return;
   try {
-    const s = await api.session(); hasPassword = s.password; if (!s.authed) return login(); const m = /^#\/d\/([a-f0-9]{16})$/.exec(location.hash);
-    const c = m ? await openEditor(root, m[1]) : await openGallery(root, hasPassword); if (mine !== turn) await c(); else close = c;
+    const s = await api.session(); hasPassword = s.password; if (!s.authed) return login();
+    const person = (await api.people()).find(p => p.id === me.id); if (mine !== turn) return; if (!person) { me.set(null); return await openPeople(root, route); }
+    const m = /^#\/d\/([a-f0-9]{16})$/.exec(location.hash);
+    const c = m ? await openEditor(root, m[1]) : await openGallery(root, hasPassword, person, () => { me.set(null); location.hash = '#/'; route(); }); if (mine !== turn) await c(); else close = c;
   } catch (e) { fail(e); root.replaceChildren(h('div', { class: 'login' }, h('h1', {}, 'Something went wrong'), h('p', {}, errorText(e)), h('button', { onclick: () => { location.hash = '#/'; route(); } }, 'Back to designs'))); }
 }
 addEventListener('hashchange', route); addEventListener('signedout', () => { if (!document.querySelector('.login')) fail(new Error('You have been signed out. Open a new tab and sign in, then keep working here.')); });
