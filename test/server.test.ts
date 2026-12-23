@@ -50,6 +50,7 @@ describe('server', () => {
     for (const p of ['designs/..%2f..', 'designs/zz', 'constructor', 'designs/0123456789abcdef']) expect((await s.call('GET', p)).status).toBe(404);
     expect((await s.call('POST', 'designs', { doc: doc() }, { 'X-3D4Me': '' })).status).toBe(403);
   });
+  it('answers HEAD health checks from uptime monitors', async () => { const r = await fetch(`http://127.0.0.1:${s.port}/api/health`, { method: 'HEAD' }); expect(r.status).toBe(200); });
   it('serves only its own static files', async () => {
     const raw = (p: string) => new Promise<number>(r => http.get({ port: s.port, host: '127.0.0.1', path: p }, x => { x.resume(); r(x.statusCode!); }));
     expect(await raw('/')).toBe(200); for (const p of ['/../private.txt', '/..%2fprivate.txt', '/%2e%2e/private.txt', '/%zz']) expect(await raw(p)).toBeGreaterThanOrEqual(400);
