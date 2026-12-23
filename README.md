@@ -63,7 +63,7 @@ npm run build && npm i --no-save playwright && npm run e2e build   # browser tes
 
 ## Credits
 
-Built on [Manifold](https://github.com/elalish/manifold), [three.js](https://threejs.org), [opentype.js](https://opentype.js.org) and [fflate](https://github.com/101arrowz/fflate), with fonts under the Open Font License. Licences are in [licenses.txt](public/licenses.txt). 3D_4_Me itself is [MIT licensed](LICENSE). It is an independent project, not connected to any other 3D design product.
+Built on [Manifold](https://github.com/elalish/manifold), [three.js](https://threejs.org), [opentype.js](https://opentype.js.org) and [fflate](https://github.com/101arrowz/fflate), with fonts under the Open Font License. Licences are in [licenses.txt](public/licenses.txt). 3D_4_Me is an independent project, not connected to any other 3D design product.
 
 ## License
 
