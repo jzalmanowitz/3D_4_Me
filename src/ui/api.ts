@@ -1,5 +1,5 @@
 import type { Doc } from '../core/types';
-export interface Meta { id: string; name: string; created: number; updated: number; rev: number; count: number; trashed?: number; owner?: string }
+export interface Meta { id: string; name: string; created: number; updated: number; rev: number; count: number; trashed?: number; owner?: string; shared?: string[] }
 export interface Person { id: string; name: string; color: string; shape: string; designs?: number }
 /** Who is designing in this tab. Forgotten when the browser closes, so shared computers ask again. */
 export const me = { get id() { return sessionStorage.getItem('person') ?? undefined; }, set(id: string | null) { if (id) sessionStorage.setItem('person', id); else sessionStorage.removeItem('person'); } };
@@ -19,9 +19,10 @@ export const api = {
   login: (password: string) => call('POST', 'login', { password }), logout: () => call('POST', 'logout'),
   list: (k: Kind) => call<Meta[]>('GET', `${k}?owner=${me.id ?? ''}`), get: (k: Kind, id: string) => call<Meta & { doc: Doc }>('GET', `${k}/${id}`),
   create: (k: Kind, name: string, doc: Doc, thumb?: string) => call<Meta>('POST', k, { name, doc, thumb, owner: me.id }),
-  update: (k: Kind, id: string, b: { name?: string; trashed?: boolean; doc?: Doc; baseRev?: number; thumb?: string; keepVersion?: boolean }) => call<Meta>('PUT', `${k}/${id}`, b),
+  update: (k: Kind, id: string, b: { name?: string; trashed?: boolean; doc?: Doc; baseRev?: number; thumb?: string; keepVersion?: boolean; shared?: string[] }) => call<Meta>('PUT', `${k}/${id}`, b),
   copy: (id: string, owner?: string) => call<Meta>('POST', `designs/${id}/copy`, { owner }),
   people: () => call<Person[]>('GET', 'people'), addPerson: (p: Partial<Person>) => call<Person>('POST', 'people', p), editPerson: (id: string, p: Partial<Person>) => call<Person>('PUT', `people/${id}`, p), removePerson: (id: string, moveTo?: string) => call('DELETE', `people/${id}`, { moveTo }), remove: (k: Kind, id: string) => call('DELETE', `${k}/${id}`),
   versions: (id: string) => call<number[]>('GET', `designs/${id}/versions`), version: (id: string, v: number) => call<Doc>('GET', `designs/${id}/versions/${v}`),
+  meta: (id: string) => call<Meta>('GET', `designs/${id}/meta`),
   thumb: (k: Kind, m: Meta) => `/api/${k}/${m.id}/thumb?r=${m.rev}`,
 };

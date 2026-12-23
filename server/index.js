@@ -38,9 +38,9 @@ export function createServer({ dataDir, staticDir = path.join(here, '../dist'), 
     if (readPeople().some(p => p.id !== id && p.name.toLowerCase() === name.toLowerCase())) throw new HttpError(409, `There is already someone called ${name}`);
     return { name, color: /^#[0-9a-f]{6}$/.test(b.color) ? b.color : '#2d9cdb', shape: /^[a-z]{1,20}$/.test(b.shape) ? b.shape : 'star' };
   };
-  const owned = id => Object.values(stores).flatMap(s => s.list(id).map(m => [s, m]));
+  const owned = id => Object.values(stores).flatMap(s => s.list(id).filter(m => m.owner === id).map(m => [s, m]));
   const people = {
-    list: () => readPeople().map(p => ({ ...p, designs: stores.designs.list(p.id).filter(m => !m.trashed).length })),
+    list: () => readPeople().map(p => ({ ...p, designs: stores.designs.list(p.id).filter(m => m.owner === p.id && !m.trashed).length })),
     add(b) {
       const all = readPeople(); if (all.length >= 50) throw new HttpError(400, 'There is no room for more people');
       const p = { id: crypto.randomBytes(8).toString('hex'), ...cleanPerson(b) }; write(peopleFile, JSON.stringify([...all, p]));
@@ -52,7 +52,7 @@ export function createServer({ dataDir, staticDir = path.join(here, '../dist'), 
     remove(id, b) {
       person(id); const things = owned(id);
       if (things.length) { if (!b.moveTo || b.moveTo === id) throw new HttpError(409, 'Choose who gets their designs first'); person(b.moveTo); for (const [s, m] of things) s.give(m.id, b.moveTo); }
-      write(peopleFile, JSON.stringify(readPeople().filter(x => x.id !== id))); return { ok: true };
+      stores.designs.unshare(id); write(peopleFile, JSON.stringify(readPeople().filter(x => x.id !== id))); return { ok: true };
     },
   };
 
@@ -72,7 +72,7 @@ export function createServer({ dataDir, staticDir = path.join(here, '../dist'), 
     const checkDoc = d => { if (d?.format !== '3d4me' || !Array.isArray(d.nodes)) throw new HttpError(400, 'Not a 3D_4_Me design'); };
     return {
       meta, versions,
-      list: owner => fs.readdirSync(root).filter(d => ID.test(d)).flatMap(id => { try { return [meta(id)]; } catch { return []; } }).filter(m => !owner || m.owner === owner).sort((a, b) => b.updated - a.updated),
+      list: owner => fs.readdirSync(root).filter(d => ID.test(d)).flatMap(id => { try { return [meta(id)]; } catch { return []; } }).filter(m => !owner || m.owner === owner || (m.shared?.includes(owner) && !m.trashed)).sort((a, b) => b.updated - a.updated),
       create(b) {
         checkDoc(b.doc); if (b.owner !== undefined) person(b.owner);
         const id = crypto.randomBytes(8).toString('hex'), now = Date.now();
@@ -83,6 +83,7 @@ export function createServer({ dataDir, staticDir = path.join(here, '../dist'), 
       update(id, b) {
         const m = meta(id);
         if (b.name !== undefined) m.name = name(b.name);
+        if (b.shared !== undefined) { if (!Array.isArray(b.shared)) throw new HttpError(400, 'Invalid request'); m.shared = [...new Set(b.shared)].filter(p => p !== m.owner); m.shared.forEach(person); }
         if (b.trashed !== undefined) { if (b.trashed) m.trashed = Date.now(); else delete m.trashed; }
         if (b.doc) {
           checkDoc(b.doc);
@@ -93,7 +94,8 @@ export function createServer({ dataDir, staticDir = path.join(here, '../dist'), 
         }
         return saveMeta(m);
       },
-      give: (id, owner) => saveMeta({ ...meta(id), owner }),
+      give: (id, owner) => { const m = meta(id); return saveMeta({ ...m, owner, shared: m.shared?.filter(p => p !== owner) }); },
+      unshare(who) { for (const m of this.list(who)) if (m.shared?.includes(who)) saveMeta({ ...m, shared: m.shared.filter(p => p !== who) }); },
       copy(id, owner) {
         const m = meta(id); if (owner !== undefined) person(owner);
         const nid = crypto.randomBytes(8).toString('hex'), now = Date.now();
@@ -156,6 +158,7 @@ export function createServer({ dataDir, staticDir = path.join(here, '../dist'), 
       if (m === 'PUT') { const b = await body(req); return send(req, res, 200, s.update(id, b)); }
       if (m === 'DELETE') { s.remove(id); return send(req, res, 200, { ok: true }); }
     } else if (sub === 'copy' && m === 'POST') return send(req, res, 201, s.copy(id, (await body(req)).owner));
+    else if (sub === 'meta' && m === 'GET') return send(req, res, 200, s.meta(id));
     else if (sub === 'versions' && m === 'GET') return send(req, res, 200, v ? s.version(id, v) : s.versions(id));
     else if (sub === 'thumb' && m === 'GET') {
       const f = s.thumbFile(id); if (!fs.existsSync(f)) throw new HttpError(404, 'Not found');

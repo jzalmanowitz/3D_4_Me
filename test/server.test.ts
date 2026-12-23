@@ -39,6 +39,12 @@ describe('server', () => {
     expect((await p.call('PUT', `people/${a.id}`, { name: 'Anna' })).data).toMatchObject({ name: 'Anna', shape: 'gear' }); expect((await p.call('DELETE', `people/${a.id}`, {})).status).toBe(409); expect((await p.call('DELETE', `people/${a.id}`, { moveTo: b.id })).status).toBe(200);
     expect(await mine(b.id)).toEqual(['old', 'old']); expect((await p.call('GET', 'people')).data).toMatchObject([{ name: 'Bo', designs: 2 }]);
   });
+  it('shares one design between people', async () => {
+    const p = await start(), add = async (name: string) => (await p.call('POST', 'people', { name })).data.id, a = await add('A'), b = await add('B'), c = await add('C'), d = (await p.call('POST', 'designs', { name: 'x', doc: doc(), owner: a })).data.id, sees = async (w: string) => (await p.call('GET', `designs?owner=${w}`)).data.length;
+    expect((await p.call('PUT', `designs/${d}`, { shared: [b, b, a] })).data).toMatchObject({ shared: [b], owner: a, rev: 1 }); expect([await sees(a), await sees(b), await sees(c)]).toEqual([1, 1, 0]); expect((await p.call('PUT', `designs/${d}`, { shared: ['nope'] })).status).toBe(400); expect((await p.call('GET', `designs/${d}/meta`)).data.shared).toEqual([b]);
+    await p.call('PUT', `designs/${d}`, { trashed: true }); expect([await sees(a), await sees(b)]).toEqual([1, 0]); await p.call('PUT', `designs/${d}`, { trashed: false }); expect((await p.call('GET', 'people')).data.map((x: { designs: number }) => x.designs)).toEqual([1, 0, 0]);
+    await p.call('DELETE', `people/${b}`, {}); expect((await p.call('GET', `designs/${d}`)).data.shared).toEqual([]); await p.call('PUT', `designs/${d}`, { shared: [c] }); await p.call('DELETE', `people/${a}`, { moveTo: c }); expect((await p.call('GET', `designs/${d}`)).data).toMatchObject({ owner: c, shared: [] });
+  });
   it('rejects bad input', async () => {
     expect((await s.call('POST', 'designs', { doc: {} })).status).toBe(400); expect((await s.call('POST', 'designs', { doc: doc(['x'.repeat(6000)]) })).status).toBe(413);
     for (const p of ['designs/..%2f..', 'designs/zz', 'constructor', 'designs/0123456789abcdef']) expect((await s.call('GET', p)).status).toBe(404);

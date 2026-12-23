@@ -11,7 +11,7 @@ Simple 3D design in your browser, running on your own server. Drag in shapes, tu
 - **Exact control:** drag handles or type sizes (`25.4`, `1in`, `20+2.5`), with snapping, align, mirror, measure, and a workplane you can place on any face
 - **Files:** import STL, OBJ, 3MF and SVG; export STL, 3MF with colours, OBJ and SVG. Small faults in imported meshes are repaired, and imported parts can be cut and grouped like any other
 - **Safe storage:** autosave, undo, earlier versions, trash, one-click backup, and a warning when two tabs edit the same design
-- **A place for everyone:** pick your name to get your own designs and parts, and send copies to each other
+- **A place for everyone:** pick your name to get your own designs and parts. Share a project so several people work on the same one, or send someone a copy
 - **Assistant friendly:** [exact text commands](docs/ASSISTANTS.md) that Claude and other browser assistants can use
 
 It does not do circuits, code blocks, simulations, or live editing by several people at once. People are there to keep things tidy, not private: anyone who can open the page can pick any name.

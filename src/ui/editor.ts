@@ -9,6 +9,7 @@ import { importFile, MODEL_TYPES, sketchNode } from './files';
 import { fmt, inspector, parseLength } from './panels';
 import { pictures } from './render';
 import { openSketch } from './sketch';
+import { openShare } from './share';
 import { scripting } from './script';
 import { Store } from './store';
 import { Viewport } from './viewport';
@@ -33,6 +34,12 @@ export async function openEditor(root: HTMLElement, id: string): Promise<() => P
       } finally { saving = null; }
     })(); await saving;
   };
+  /** Show changes someone else saved, as long as there is nothing unsaved here to lose. */
+  const catchUp = async () => {
+    const idle = () => !dirty && !saving && !stuck && !store.dragging && !document.querySelector('dialog[open]') && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? ''); if (document.hidden || !idle()) return;
+    try { const m = await api.meta(id); if (m.rev <= meta.rev || !idle()) return; const d = await api.get('designs', id); if (d.rev <= meta.rev || !idle()) return; const x = fromDoc(d.doc), keep = store.selection; meta = d; store.load(x.nodes, x.settings); store.select(keep.filter(i => x.nodes.some(n => n.id === i))); title.textContent = d.name; toast('Updated with changes from another window'); } catch { /* offline: saving reports it */ }
+  };
+  const poll = window.setInterval(catchUp, 5000); addEventListener('focus', catchUp);
   const conflict = () => dialog('This design changed somewhere else', [h('p', {}, 'Another tab or computer saved a newer version. You can keep your changes as a separate copy, or load the newer version and lose the changes made here.')], [
     { label: 'Load newer version', danger: true, run: () => { dirty = false; location.reload(); } }, { label: 'Keep mine as a copy', primary: true, run: async () => { const m = await api.create('designs', `${meta.name} (my copy)`, toDoc(store.nodes, store.settings), view.snapshot()); dirty = false; location.hash = `#/d/${m.id}`; } }]);
   store.subscribe(changed => { bar(); if (!changed) return; dirty = true; if (stuck) return; say('Unsaved changes'); clearTimeout(timer); timer = window.setTimeout(() => save(), 1500); });
@@ -81,7 +88,7 @@ export async function openEditor(root: HTMLElement, id: string): Promise<() => P
   const title = h('button', { class: 'title', title: 'Rename', onclick: async () => { const n = await ask('Rename design', meta.name); if (n) try { meta = { ...(await api.update('designs', id, { name: n })), rev: meta.rev }; title.textContent = meta.name; document.title = `${meta.name} · 3D_4_Me`; } catch (e) { fail(e); } } }, meta.name); document.title = `${meta.name} · 3D_4_Me`;
   const exp = h('button', { class: 'primary', onclick: () => menu(exp, [{ label: store.selected.length ? 'Selection as STL (3D printing)' : 'STL (3D printing)', icon: 'download', run: () => exportAs('stl') }, { label: '3MF (with colours)', icon: 'download', run: () => exportAs('3mf') }, { label: 'OBJ', icon: 'download', run: () => exportAs('obj') }, { label: 'SVG of the bottom outline (laser)', icon: 'download', run: () => exportAs('svg') }, { label: '3D_4_Me design file', icon: 'download', run: () => download(`${fileName(meta.name)}.3d4me`, JSON.stringify(toDoc(store.nodes, store.settings))) }]) }, icon('download'), 'Export');
   const mir = h('button', { class: 'tool', 'data-act': 'mirror', title: 'Mirror (M)', onclick: () => menu(mir, ['Left to right', 'Front to back', 'Top to bottom'].map((label, i) => ({ label, icon: 'mirror', run: () => mirror(i) }))) }, icon('mirror'), h('span', {}, 'Mirror')); actions.mirror = () => mir.click();
-  const more = h('button', { class: 'tool', title: 'More', 'aria-label': 'More', onclick: () => menu(more, [{ label: 'Earlier versions', icon: 'history', run: history }, { label: 'Show hidden objects', icon: 'eye', run: actions.show }, { label: 'Light or dark', icon: 'moon', run: toggleTheme }, { label: 'Keyboard shortcuts', icon: 'help', run: help }]) }, icon('more'));
+  const more = h('button', { class: 'tool', title: 'More', 'aria-label': 'More', onclick: () => menu(more, [{ label: 'Share…', icon: 'people', run: () => openShare(id, m => { meta = { ...m, rev: meta.rev }; }) }, { label: 'Earlier versions', icon: 'history', run: history }, { label: 'Show hidden objects', icon: 'eye', run: actions.show }, { label: 'Light or dark', icon: 'moon', run: toggleTheme }, { label: 'Keyboard shortcuts', icon: 'help', run: help }]) }, icon('more'));
   const tools = h('div', { class: 'tools', role: 'toolbar', 'aria-label': 'Tools' }, btn('undo', 'undo', 'Undo', 'Ctrl+Z'), btn('redo', 'redo', 'Redo', 'Ctrl+Y'), h('hr'), btn('duplicate', 'copy', 'Duplicate', 'Ctrl+D'), btn('delete', 'trash', 'Delete', 'Del'), h('hr'), btn('group', 'group', 'Group', 'Ctrl+G'), btn('ungroup', 'ungroup', 'Ungroup', 'Ctrl+Shift+G'), btn('overlap', 'overlap', 'Overlap'), h('hr'), btn('align', 'align', 'Align', 'L'), mir, btn('drop', 'drop', 'Drop', 'D'), h('hr'), btn('plane', 'plane', 'Workplane', 'W'), btn('measure', 'measure', 'Measure', 'R'), btn('commands', 'prompt', 'Commands', 'K'));
   const grid = h('div', { class: 'shapes' }), partsBox = h('div', { class: 'shapes' }), tab = (t: string, on: HTMLElement, off: HTMLElement) => h('button', { onclick: (e: Event) => { on.hidden = false; off.hidden = true; tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); if (on === partsBox) showParts(); } }, t), tabs: HTMLElement = h('div', { class: 'seg' }, tab('Shapes', grid, partsBox), tab('My parts', partsBox, grid)); tabs.firstElementChild!.classList.add('on'); partsBox.hidden = true;
   /** Press and release adds a shape in free space; dragging places it. */
@@ -113,7 +120,7 @@ export async function openEditor(root: HTMLElement, id: string): Promise<() => P
   };
   const over = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); }, dropped = (e: DragEvent) => { if (e.dataTransfer?.files.length) { e.preventDefault(); importFiles([...e.dataTransfer.files]); } }, leave = (e: BeforeUnloadEvent) => { if (dirty) { save(); e.preventDefault(); } };
   addEventListener('keydown', onKey); addEventListener('dragover', over); addEventListener('drop', dropped); addEventListener('beforeunload', leave); if (store.nodes.length) requestAnimationFrame(() => view.fit());
-  return async () => { await save(); clearTimeout(timer); removeEventListener('keydown', onKey); removeEventListener('dragover', over); removeEventListener('drop', dropped); removeEventListener('beforeunload', leave); script.dispose(); view.dispose(); };
+  return async () => { clearInterval(poll); removeEventListener('focus', catchUp); await save(); clearTimeout(timer); removeEventListener('keydown', onKey); removeEventListener('dragover', over); removeEventListener('drop', dropped); removeEventListener('beforeunload', leave); script.dispose(); view.dispose(); };
 }
 class QuaternionLike { constructor(private q: [number, number, number, number]) {} times(b: [number, number, number, number]): [number, number, number, number] { const [x, y, z, w] = this.q, [a, c, d, e] = b; return [w * a + x * e + y * d - z * c, w * c - x * d + y * e + z * a, w * d + x * c - y * a + z * e, w * e - x * a - y * c - z * d]; } }
 function help() {

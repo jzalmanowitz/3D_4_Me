@@ -20,6 +20,7 @@ export class Store {
   }
   replace(changed: Node[], preview = false) { const m = new Map(changed.map(n => [n.id, n])), next = this.nodes.map(n => m.get(n.id) ?? n); if (preview) this.preview(next); else this.commit(next); }
   private prune() { const s = new Set(this.nodes.map(n => n.id)); this.selection = this.selection.filter(i => s.has(i)); }
+  get dragging() { return this.base !== null; }
   get canUndo() { return this.past.length > 0; } get canRedo() { return this.future.length > 0; }
   undo() { if (this.base) return this.cancelPreview(); const p = this.past.pop(); if (p) { this.future.push(this.nodes); this.nodes = p; this.prune(); this.emit(true); } }
   redo() { const p = this.future.pop(); if (p) { this.past.push(this.nodes); this.nodes = p; this.prune(); this.emit(true); } }
