@@ -1,0 +1,9 @@
+node_modules
+dist
+data
+.git
+.github
+docs
+e2e
+.env
+*.log

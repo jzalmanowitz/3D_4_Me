@@ -1,0 +1,33 @@
+# Using 3D_4_Me with Claude or another browser assistant
+
+Open a design in the browser the assistant can control, then ask for what you want, for example: *"In the 3D_4_Me tab, make a 60 × 40 mm mounting plate with four 5 mm screw holes. Use the Commands panel."*
+
+There are two equal ways in. Neither adds anything to the server: commands act on the design open in that tab.
+
+- **Commands panel** (toolbar, or press `K`): type JSON, press **Run**, read the result. Works for assistants that can only click, type and read.
+- **Page script**: `window.app3d4me`, for assistants that can run JavaScript in the page.
+
+| Script call | What it does |
+|---|---|
+| `help()` | Every command, shape and setting, with examples |
+| `state()` | Objects with exact size, position, rotation and volume |
+| `run(command or list)` | Returns `{ok, results}` or `{ok: false, error}` |
+| `check()` | Loose holes, objects below or above the plane, triangle count |
+| `view('corner')` | Turn the camera and zoom to fit before a screenshot |
+| `undo()`, `redo()`, `save()` | As named |
+
+## Rules worth knowing
+
+- Lengths are millimetres, angles are degrees, Z is up.
+- `at` is `[centre x, centre y, lowest z]`.
+- A list of commands is all-or-nothing and is one undo step.
+- A hole cuts only after it is grouped with a solid. Let it poke out 1 mm past each surface.
+
+```json
+[
+  {"do": "add", "shape": "box", "name": "Plate", "size": [60, 40, 6]},
+  {"do": "add", "shape": "cylinder", "name": "Screw", "size": [5, 5, 8], "at": [-22, 0, -1], "hole": true},
+  {"do": "copy", "target": "Screw", "by": [44, 0, 0]},
+  {"do": "group", "targets": "all", "name": "Mounting plate"}
+]
+```

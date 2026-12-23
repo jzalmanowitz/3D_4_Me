@@ -1,0 +1,26 @@
+import { DEFAULT_SETTINGS, WORLD, type Frame, type Node, type Settings } from '../core/types';
+/** Editor state. Node lists are immutable, so history is just a stack of references. */
+export class Store {
+  nodes: Node[] = []; settings: Settings = DEFAULT_SETTINGS; selection: string[] = []; frame: Frame = WORLD;
+  private past: Node[][] = []; private future: Node[][] = []; private base: Node[] | null = null; private subs: ((saved: boolean) => void)[] = [];
+  subscribe(f: (changed: boolean) => void) { this.subs.push(f); }
+  private emit(changed = false) { for (const f of this.subs) f(changed); }
+  get selected() { const s = new Set(this.selection); return this.nodes.filter(n => s.has(n.id)); }
+  load(nodes: Node[], settings: Settings) { this.nodes = nodes; this.settings = settings; this.past = []; this.future = []; this.selection = []; this.frame = WORLD; this.emit(); }
+  select(ids: string[]) { this.selection = [...new Set(ids)]; this.emit(); }
+  setFrame(f: Frame) { this.frame = f; this.emit(); }
+  setSettings(s: Partial<Settings>) { this.settings = { ...this.settings, ...s }; this.emit(true); }
+  /** Show an in-progress change (dragging) without adding history. */
+  preview(nodes: Node[]) { this.base ??= this.nodes; this.nodes = nodes; this.emit(); }
+  cancelPreview() { if (this.base) { this.nodes = this.base; this.base = null; this.emit(); } }
+  commit(nodes: Node[], selection?: string[]) {
+    const before = this.base ?? this.nodes; this.base = null;
+    if (before !== nodes) { this.past.push(before); if (this.past.length > 200) this.past.shift(); this.future = []; }
+    this.nodes = nodes; if (selection) this.selection = selection; this.prune(); this.emit(true);
+  }
+  replace(changed: Node[], preview = false) { const m = new Map(changed.map(n => [n.id, n])), next = this.nodes.map(n => m.get(n.id) ?? n); if (preview) this.preview(next); else this.commit(next); }
+  private prune() { const s = new Set(this.nodes.map(n => n.id)); this.selection = this.selection.filter(i => s.has(i)); }
+  get canUndo() { return this.past.length > 0; } get canRedo() { return this.future.length > 0; }
+  undo() { if (this.base) return this.cancelPreview(); const p = this.past.pop(); if (p) { this.future.push(this.nodes); this.nodes = p; this.prune(); this.emit(true); } }
+  redo() { const p = this.future.pop(); if (p) { this.past.push(this.nodes); this.nodes = p; this.prune(); this.emit(true); } }
+}

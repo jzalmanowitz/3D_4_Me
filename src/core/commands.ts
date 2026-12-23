@@ -1,0 +1,131 @@
+import { Euler, Quaternion } from 'three';
+import { bounds, boundsOf, volume, worldSolid } from './engine';
+import * as ops from './ops';
+import { shapeDef, SHAPES, SKETCH } from './shapes';
+import { WORLD, type Node, type Params, type Vec3 } from './types';
+
+/**
+ * Text commands for scripts and AI assistants. Pure: takes a node list and
+ * returns a new one, so a failing batch changes nothing.
+ */
+export type Command = { do: string } & Record<string, unknown>;
+export interface Outcome { nodes: Node[]; selection: string[] | null; results: unknown[] }
+const r2 = (v: number) => { const x = Math.round(v * 1000) / 1000; return x === 0 ? 0 : x; };
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+const FIELDS = ['name', 'size', 'at', 'rotation', 'color', 'hole', 'params', 'locked', 'hidden'];
+const KEYS: Record<string, string[]> = {
+  list: [], add: ['shape', 'outline', ...FIELDS], change: ['target', ...FIELDS], move: ['target', 'by'], turn: ['target', 'axis', 'degrees'],
+  group: ['targets', 'name', 'mode', 'color'], ungroup: ['target'], copy: ['target', 'by', 'times', 'name'], delete: ['target'], select: ['target'],
+  align: ['targets', 'axis', 'to', 'with'], mirror: ['target', 'axis'], drop: ['target'], measure: ['target', 'other'],
+};
+export const HELP = {
+  about: 'Send one command or a list. A list is all-or-nothing and is one undo step. Lengths are mm, angles are degrees, Z is up and the plane is z=0.',
+  target: 'An object id or its exact name. Most commands also take a list, or "selected", or "all".',
+  at: '[x, y, z]: x and y are the centre of the object, z is its lowest point. Leave z out to rest it on the plane.',
+  commands: {
+    list: { do: 'list' },
+    add: { do: 'add', shape: 'box', name: 'Base', size: [40, 30, 10], at: [0, 0, 0], rotation: [0, 0, 0], color: '#2d9cdb', hole: false, params: { radius: 2 } },
+    'add outline': { do: 'add', shape: 'sketch', outline: [[[0, 0], [30, 0], [0, 20]]], size: [30, 20, 5] },
+    change: { do: 'change', target: 'Base', size: [50, 30, 10], color: '#3aa66a' }, move: { do: 'move', target: 'Base', by: [5, 0, 0] }, turn: { do: 'turn', target: 'Base', axis: 'z', degrees: 45 },
+    group: { do: 'group', targets: ['Base', 'Screw hole'], name: 'Bracket', mode: 'join (default: solids join, holes cut) or overlap (keep the shared part)' }, ungroup: { do: 'ungroup', target: 'Bracket' },
+    copy: { do: 'copy', target: 'Peg', by: [10, 0, 0], times: 4 }, delete: { do: 'delete', target: 'Peg' }, select: { do: 'select', target: 'Base' },
+    align: { do: 'align', targets: ['A', 'B'], axis: 'x', to: 'min, centre or max', with: 'optional object that stays put' }, mirror: { do: 'mirror', target: 'Base', axis: 'x' }, drop: { do: 'drop', target: 'Base' },
+    measure: { do: 'measure', target: 'A', other: 'B (optional: gives the gap and whether they overlap)' },
+  },
+  tips: ['A hole only cuts once it is grouped with a solid.', 'Make holes poke out past the surface they cut (e.g. 1 mm each side) so no thin skin is left.', 'Give objects names so later commands can find them.'],
+  shapes: Object.fromEntries(SHAPES.map(s => [s.kind, { size: s.size, params: Object.fromEntries(s.params.map(p => [p.key, p.options ? p.options : p.type === 'text' ? 'text' : `${p.min} to ${p.max}, default ${p.def}`])) }])),
+};
+
+export function describe(n: Node): Record<string, unknown> {
+  const b = bounds(n, WORLD), e = new Euler().setFromQuaternion(new Quaternion(...n.quat), 'ZYX');
+  const o: Record<string, unknown> = { id: n.id, name: n.name, shape: n.kind, hole: n.hole, color: n.color, size: n.size.map(r2), at: [r2((b.min[0] + b.max[0]) / 2), r2((b.min[1] + b.max[1]) / 2), r2(b.min[2])],
+    rotation: [e.x, e.y, e.z].map(v => r2((v * 180) / Math.PI)), min: b.min.map(r2), max: b.max.map(r2), volume_mm3: r2(volume(n)) };
+  if (n.kind !== 'sketch' && Object.keys(n.params).length) o.params = n.params;
+  if (n.locked) o.locked = true; if (n.hidden) o.hidden = true; if (n.children) o.parts = n.children.map(c => `${c.name} (${c.hole ? 'hole' : c.kind})`);
+  return o;
+}
+const vec = (v: unknown, what: string, min = 3): number[] => { if (!Array.isArray(v) || v.length < min || v.length > 3 || !v.every(isNum)) throw new Error(`"${what}" must be a list of ${min === 3 ? '3' : '2 or 3'} numbers`); return v; };
+const axisOf = (v: unknown) => { const i = ['x', 'y', 'z'].indexOf(String(v).toLowerCase()); if (i < 0) throw new Error('"axis" must be x, y or z'); return i; };
+
+function place(n: Node, at: number[]): Node { const b = bounds(n, WORLD); return ops.translate(n, [at[0] - (b.min[0] + b.max[0]) / 2, at[1] - (b.min[1] + b.max[1]) / 2, (at[2] ?? 0) - b.min[2]]); }
+function applyFields(n: Node, c: Command, isNew: boolean): Node {
+  const was = describe(n).at as number[];
+  if (c.name !== undefined) { if (typeof c.name !== 'string' || !c.name.trim()) throw new Error('"name" must be text'); n = { ...n, name: c.name.trim().slice(0, 80) }; }
+  if (c.color !== undefined) { if (!/^#[0-9a-f]{6}$/i.test(String(c.color))) throw new Error('"color" must look like #2d9cdb'); n = { ...n, color: String(c.color).toLowerCase(), ...(n.kind === 'group' ? { multicolor: false } : {}) }; }
+  for (const k of ['hole', 'locked', 'hidden'] as const) if (c[k] !== undefined) { if (typeof c[k] !== 'boolean') throw new Error(`"${k}" must be true or false`); n = { ...n, [k]: c[k] }; }
+  if (c.params !== undefined) {
+    const defs = shapeDef(n.kind)?.params ?? [], p: Params = {};
+    for (const [k, v] of Object.entries(c.params as object)) {
+      const d = defs.find(x => x.key === k); if (!d) throw new Error(`${n.kind} has no setting "${k}". It has: ${defs.map(x => x.key).join(', ') || 'none'}`);
+      if (d.options ? !d.options.includes(v) : d.type === 'text' ? typeof v !== 'string' : !isNum(v) || v < d.min! || v > d.max!) throw new Error(`"${k}" must be ${d.options ? `one of: ${d.options.join(', ')}` : d.type === 'text' ? 'text' : `a number from ${d.min} to ${d.max}`}`);
+      p[k] = d.type === 'int' ? Math.round(v) : v;
+    }
+    n = ops.setParams(n, p);
+  }
+  if (c.size !== undefined) { const s = vec(c.size, 'size'); if (s.some(v => v < 0.01 || v > 10000)) throw new Error('Every size must be from 0.01 to 10000 mm'); n = { ...n, size: s as Vec3 }; }
+  if (c.rotation !== undefined) { const [x, y, z] = vec(c.rotation, 'rotation').map(v => (v * Math.PI) / 180), q = new Quaternion().setFromEuler(new Euler(x, y, z, 'ZYX')); n = { ...n, quat: [q.x, q.y, q.z, q.w] }; }
+  // Resizing or turning keeps the object where it stood unless told otherwise.
+  if (c.at !== undefined) n = place(n, vec(c.at, 'at', 2)); else if (isNew || c.size !== undefined || c.rotation !== undefined || c.params !== undefined) n = place(n, was);
+  return n;
+}
+
+export function runCommands(start: Node[], input: unknown, selected: string[] = []): Outcome {
+  const list = (Array.isArray(input) ? input : [input]) as Command[]; if (!list.length) throw new Error('No commands were given'); if (list.length > 500) throw new Error('Send at most 500 commands at a time');
+  let nodes = start, selection: string[] | null = null; const results: unknown[] = [];
+  const find = (v: unknown): Node[] => {
+    if (v === 'all') return nodes; if (v === 'selected') { const s = new Set(selection ?? selected), f = nodes.filter(n => s.has(n.id)); if (!f.length) throw new Error('Nothing is selected'); return f; }
+    if (Array.isArray(v)) { const f = [...new Set(v.flatMap(find))]; if (!f.length) throw new Error('No objects were given'); return f; }
+    if (typeof v !== 'string') throw new Error('Say which object with "target": an id or a name');
+    const id = nodes.find(n => n.id === v); if (id) return [id]; const m = nodes.filter(n => n.name === v);
+    if (m.length > 1) throw new Error(`${m.length} objects are called "${v}". Use an id: ${m.map(n => n.id).join(', ')}`);
+    if (!m.length) throw new Error(`There is no object "${v}". There are: ${nodes.slice(0, 30).map(n => n.name).join(', ') || 'none'}`); return m;
+  };
+  const open = (v: unknown) => { const f = find(v), l = f.find(n => n.locked); if (l) throw new Error(`"${l.name}" is locked. Unlock it with change, locked: false`); return f; };
+  const swap = (out: Node[]) => { const m = new Map(out.map(n => [n.id, n])); nodes = nodes.map(n => m.get(n.id) ?? n); return out.map(describe); };
+  const trade = (gone: Node[], put: Node[]) => { const g = new Set(gone); nodes = [...nodes.filter(n => !g.has(n)), ...put]; return put.map(describe); };
+  const centre = (f: Node[]) => { const b = boundsOf(f, WORLD); return b.min.map((v, i) => (v + b.max[i]) / 2) as Vec3; };
+
+  const one = (c: Command): unknown => {
+    if (!c || typeof c !== 'object' || typeof c.do !== 'string') throw new Error('Each command needs a "do", for example {"do":"list"}');
+    const ok = Object.hasOwn(KEYS, c.do) ? KEYS[c.do] : null; if (!ok) throw new Error(`Unknown command "${c.do}". Commands: ${Object.keys(KEYS).join(', ')}`);
+    for (const k of Object.keys(c)) if (k !== 'do' && !ok.includes(k)) throw new Error(`"${c.do}" does not take "${k}". It takes: ${ok.join(', ') || 'nothing'}`);
+    switch (c.do) {
+      case 'list': return nodes.map(describe);
+      case 'add': {
+        const def = c.shape === 'sketch' ? SKETCH : SHAPES.find(s => s.kind === c.shape); if (!def) throw new Error(`Unknown shape "${c.shape}". Shapes: ${SHAPES.map(s => s.kind).join(', ')}, sketch`);
+        let n = ops.createNode(SHAPES[0]);
+        if (def === SKETCH) {
+          const o = c.outline as number[][][]; if (!Array.isArray(o) || !o.length || !o.every(l => Array.isArray(l) && l.length > 2 && l.every(p => Array.isArray(p) && p.length === 2 && p.every(isNum)))) throw new Error('"outline" must be a list of outlines, each with at least three [x, y] corners');
+          const xs = o.flat().map(p => p[0]), ys = o.flat().map(p => p[1]), lo = (a: number[]) => a.reduce((x, y) => Math.min(x, y)), hi = (a: number[]) => a.reduce((x, y) => Math.max(x, y)), w = hi(xs) - lo(xs), d = hi(ys) - lo(ys); if (w < 0.01 || d < 0.01) throw new Error('That outline has no area');
+          n = ops.createNode(SKETCH, WORLD, [lo(xs) + w / 2, lo(ys) + d / 2, 0], { size: [w, d, 5], params: { contours: o } });
+        } else { if (c.outline !== undefined) throw new Error('"outline" is only for shape "sketch"'); n = ops.createNode(def); }
+        n = applyFields(n, c, true); const d = describe(n); nodes = [...nodes, n]; return d;
+      }
+      case 'change': return swap((c.locked === false ? find(c.target) : open(c.target)).map(n => applyFields(n, c, false)));
+      case 'move': { const by = vec(c.by, 'by') as Vec3; return swap(open(c.target).map(n => ops.translate(n, by))); }
+      case 'turn': { const f = open(c.target), a = axisOf(c.axis), p = centre(f); if (!isNum(c.degrees)) throw new Error('"degrees" must be a number'); return swap(f.map(n => ops.rotateAbout(n, ops.frameAxis(WORLD, a), ((c.degrees as number) * Math.PI) / 180, p))); }
+      case 'group': {
+        const f = open(c.targets), mode = c.mode ?? 'join'; if (f.length < 2) throw new Error('Group needs two or more objects'); if (mode !== 'join' && mode !== 'overlap') throw new Error('"mode" must be join or overlap');
+        let g = mode === 'overlap' ? ops.group(f.map(n => ({ ...n, hole: false })), 'intersect') : ops.group(f); g = applyFields(g, { do: '', name: c.name, color: c.color }, false); return trade(f, [g])[0];
+      }
+      case 'ungroup': { const f = open(c.target); if (f.some(n => n.kind !== 'group')) throw new Error('Only groups can be ungrouped'); return trade(f, f.flatMap(ops.ungroup)); }
+      case 'copy': {
+        const f = find(c.target), by = c.by === undefined ? [0, 0, 0] : vec(c.by, 'by'), t = c.times ?? 1; if (!isNum(t) || t < 1 || t > 200 || t % 1) throw new Error('"times" must be a whole number from 1 to 200');
+        return trade([], Array.from({ length: t }, (_, i) => f.map(n => ({ ...ops.translate(ops.clone(n), by.map(v => v * (i + 1)) as Vec3), name: `${c.name ?? n.name} ${i + 2}`, locked: false }))).flat());
+      }
+      case 'delete': { const f = open(c.target); trade(f, []); return { deleted: f.map(n => n.name) }; }
+      case 'select': { const f = find(c.target); selection = f.map(n => n.id); return { selected: f.map(n => n.name) }; }
+      case 'align': { const f = open(c.targets), w = ['min', 'centre', 'max'].indexOf(String(c.to).replace('center', 'centre')) as 0 | 1 | 2; if (w < 0) throw new Error('"to" must be min, centre or max'); return swap(ops.align(f, WORLD, axisOf(c.axis), w, c.with === undefined ? undefined : boundsOf(find(c.with), WORLD))); }
+      case 'mirror': { const f = open(c.target), p = centre(f); return swap(f.map(n => ops.mirror(n, WORLD, axisOf(c.axis), p))); }
+      case 'drop': return swap(open(c.target).map(n => ops.dropToPlane(n, WORLD)));
+      default: { // measure
+        const [a] = find(c.target); if (c.other === undefined) return describe(a); const [b] = find(c.other), A = worldSolid(a), B = worldSolid(b), I = A.intersect(B);
+        const v = I.volume(), ca = centre([a]), cb = centre([b]), gap = v > 1e-9 ? 0 : A.minGap(B, 10000); [A, B, I].forEach(m => m.delete());
+        return { overlap: v > 1e-6, overlap_mm3: r2(v), gap: r2(gap), centre_to_centre: cb.map((x, i) => r2(x - ca[i])) };
+      }
+    }
+  };
+  list.forEach((c, i) => { try { results.push(one(c)); } catch (e) { throw new Error(`${list.length > 1 ? `Command ${i + 1} (${c?.do ?? '?'}): ` : ''}${e instanceof Error ? e.message : e}${list.length > 1 ? '. Nothing was changed' : ''}`); } });
+  return { nodes, selection, results };
+}

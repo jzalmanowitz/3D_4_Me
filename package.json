@@ -1,0 +1,38 @@
+{
+  "name": "3d-4-me",
+  "version": "0.1.0",
+  "description": "3D_4_Me: self-hosted, browser-based 3D design with simple solids and holes",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev": "vite",
+    "dev:server": "node server/index.js",
+    "build": "tsc --noEmit && vite build",
+    "start": "node server/index.js",
+    "test": "vitest run",
+    "licenses": "node scripts/licenses.mjs",
+    "e2e": "node e2e/run.mjs"
+  },
+  "dependencies": {
+    "@fontsource/bangers": "^5.3.1",
+    "@fontsource/bitter": "^5.3.1",
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/pacifico": "^5.3.1",
+    "@fontsource/rubik": "^5.3.1",
+    "fflate": "^0.8.4",
+    "manifold-3d": "^4.0.0",
+    "opentype.js": "^2.0.2",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^4.1.12"
+  }
+}

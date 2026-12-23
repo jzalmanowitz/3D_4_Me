@@ -1,0 +1,19 @@
+services:
+  3d4me:
+    build: .
+    image: 3d-4-me:local
+    container_name: 3d4me
+    restart: unless-stopped
+    init: true
+    ports:
+      - "8340:8340"
+    environment:
+      # Set APP_PASSWORD in a .env file next to this one. Empty means anyone who can reach the page can edit.
+      APP_PASSWORD: ${APP_PASSWORD:-}
+    volumes:
+      - 3d4me-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  3d4me-data:
