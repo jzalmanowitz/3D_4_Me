@@ -1,6 +1,7 @@
 import type { ManifoldToplevel, Manifold } from 'manifold-3d';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { shapeDef } from './shapes';
+import { applyTexture } from './texture';
 import type { Frame, MeshData, Node, Vec3 } from './types';
 
 let M: ManifoldToplevel;
@@ -52,6 +53,10 @@ const place = (m: Manifold, n: Node) => m.transform(nodeMatrix(n).elements as ne
 
 /** The node's solid, centred on its own origin, before rotation and position. Owned by the cache. */
 export function localSolid(n: Node): Manifold {
+  if (n.texture) {
+    const plain: Node = { ...n, texture: undefined }, shape = n.kind === 'group' ? `g${idOf(n.children!)}|${n.op}` : n.kind === 'mesh' ? n.mesh : JSON.stringify(n.params);
+    return cached(`tex|${n.kind}|${shape}|${n.size}|${!!n.flip}|${JSON.stringify(n.texture)}`, () => { try { return applyTexture(M, localSolid(plain), n.texture!, n.size, n.kind); } catch (e) { throw new GeometryError(`The surface pattern could not be made on "${n.name}" (${e instanceof Error ? e.message : e})`); } });
+  }
   const f = n.flip ? 'f' : '';
   if (n.kind === 'group') {
     const key = `g${idOf(n.children!)}|${n.op}|${n.multicolor}`;

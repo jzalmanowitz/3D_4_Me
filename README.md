@@ -9,12 +9,16 @@ Simple 3D design in your browser, running on your own server. Drag in shapes, tu
 - **Shapes:** 18 adjustable solids including text, gears, stars and rounded boxes, plus freehand outlines
 - **Holes and groups:** cut, join or keep only the overlap; ungroup at any time to change the parts
 - **Exact control:** drag handles or type sizes (`25.4`, `1in`, `20+2.5`), with snapping, align, mirror, measure, and a workplane you can place on any face
+- **Surface bumps that print:** knurl, bricks, wood, honeycomb and more, or your own picture as a height map. They are real geometry, so they are in the STL
+- **Looks and light:** plastic, matte, glossy, metal or glass, with soft, sun or studio light (screen only)
 - **Files:** import STL, OBJ, 3MF and SVG; export STL, 3MF with colours, OBJ and SVG. Small faults in imported meshes are repaired, and imported parts can be cut and grouped like any other
 - **Safe storage:** autosave, undo, earlier versions, trash, one-click backup, and a warning when two tabs edit the same design
 - **A place for everyone:** pick your name to get your own designs and parts. Share a project so several people work on the same one, or send someone a copy
 - **Assistant friendly:** [exact text commands](docs/ASSISTANTS.md) that Claude and other browser assistants can use
 
 It does not do circuits, code blocks, simulations, or live editing by several people at once. People are there to keep things tidy, not private: anyone who can open the page can pick any name.
+
+![Surface bumps, looks and studio light](docs/surfaces.png)
 
 ## Run it
 

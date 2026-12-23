@@ -31,12 +31,12 @@ export function toGeometry(s: Surface, fallback: string | null): THREE.BufferGeo
   return g;
 }
 /** Groups and meshes are built once and stretched by the scene graph, so resizing them is instant. */
-const elastic = (n: Node) => n.kind === 'group' || n.kind === 'mesh';
+const elastic = (n: Node) => (n.kind === 'group' || n.kind === 'mesh') && !n.texture;
 const oid = new WeakMap<object, number>(); let next = 1;
 const ref = (o: object) => { let i = oid.get(o); if (!i) oid.set(o, (i = next++)); return i; };
-export const geometryKey = (n: Node) => n.kind === 'group' ? `g${ref(n.children!)}|${n.multicolor ? n.color : ''}|${n.op}` : n.kind === 'mesh' ? `m${n.mesh}` : `${n.kind}|${n.size}|${JSON.stringify(n.params)}`;
+export const geometryKey = (n: Node): string => n.texture ? `${geometryKey({ ...n, texture: undefined })}|${n.size}|${JSON.stringify(n.texture)}` : n.kind === 'group' ? `g${ref(n.children!)}|${n.multicolor ? n.color : ''}|${n.op}` : n.kind === 'mesh' ? `m${n.mesh}` : `${n.kind}|${n.size}|${JSON.stringify(n.params)}`;
 export function buildGeometry(n: Node): THREE.BufferGeometry {
-  const base: Node = { ...n, flip: false, size: n.kind === 'group' ? n.baseSize! : n.kind === 'mesh' ? [1, 1, 1] : n.size };
+  const base: Node = { ...n, flip: false, size: n.texture ? n.size : n.kind === 'group' ? n.baseSize! : n.kind === 'mesh' ? [1, 1, 1] : n.size };
   return toGeometry(localSurface(base), n.color);
 }
 export function applyTransform(o: THREE.Object3D, n: Node) {
@@ -44,13 +44,21 @@ export function applyTransform(o: THREE.Object3D, n: Node) {
   const b = n.kind === 'group' ? n.baseSize! : [1, 1, 1]; if (elastic(n)) o.scale.set(n.size[0] / b[0], n.size[1] / b[1], n.size[2] / b[2]); else o.scale.set(1, 1, 1);
   if (n.flip) o.scale.x *= -1;
 }
-export const solidMaterial = (n: Node) => new THREE.MeshStandardMaterial({ color: n.multicolor && n.kind === 'group' ? '#ffffff' : n.color, vertexColors: !!(n.multicolor && n.kind === 'group'), roughness: 0.62, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+const FINISH: Record<string, THREE.MeshStandardMaterialParameters> = { Plastic: { roughness: 0.62, metalness: 0.02 }, Matte: { roughness: 1, metalness: 0 }, Glossy: { roughness: 0.12, metalness: 0.05 }, Metal: { roughness: 0.28, metalness: 0.95 }, Glass: { roughness: 0.05, metalness: 0, transparent: true, opacity: 0.38, side: THREE.DoubleSide } };
+export const solidMaterial = (n: Node) => new THREE.MeshStandardMaterial({ color: n.multicolor && n.kind === 'group' ? '#ffffff' : n.color, vertexColors: !!(n.multicolor && n.kind === 'group'), ...(FINISH[n.finish ?? 'Plastic'] ?? FINISH.Plastic), polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
 export function holeMaterial() {
   const m = new THREE.MeshStandardMaterial({ color: '#8f9aa3', roughness: 0.9, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
   m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n float stripe = step(0.5, fract((gl_FragCoord.x + gl_FragCoord.y) / 16.0)); diffuseColor.a *= mix(0.45, 1.0, stripe); diffuseColor.rgb *= mix(1.15, 0.7, stripe);'); };
   return m;
 }
-export function lights(scene: THREE.Scene) {
+/** Lamps for the workspace. Sun and Studio come in low from one side, which shows up bumps, and cast shadows. */
+export function lamps(mode: string, reach: number): THREE.Group {
+  const g = new THREE.Group(); if (mode !== 'Sun' && mode !== 'Studio') { lights(g); return g; }
+  const sun = mode === 'Sun', key = new THREE.DirectionalLight(sun ? '#fff1d6' : '#ffffff', sun ? 3.4 : 2.7), r = Math.max(reach, 40); key.position.set(...((sun ? [-1.1, -0.55, 0.85] : [-0.9, -0.9, 1.5]).map(v => v * r * 2) as [number, number, number])); key.castShadow = true;
+  const c = key.shadow.camera; c.left = c.bottom = -r * 1.5; c.right = c.top = r * 1.5; c.near = 1; c.far = r * 8; key.shadow.mapSize.set(2048, 2048); key.shadow.normalBias = r / 700; key.shadow.radius = sun ? 2 : 5; g.add(key, key.target, new THREE.HemisphereLight(sun ? '#dcebff' : '#ffffff', '#a89f8d', sun ? 0.75 : 0.6));
+  if (!sun) { const rim = new THREE.DirectionalLight('#cfe0ff', 1.3); rim.position.set(r, r * 1.6, r * 0.8); g.add(rim); } return g;
+}
+export function lights(scene: THREE.Object3D) {
   scene.add(new THREE.HemisphereLight('#ffffff', '#b9b2a4', 1.9));
   const k = new THREE.DirectionalLight('#ffffff', 2.1); k.position.set(-60, -110, 160); scene.add(k);
   const f = new THREE.DirectionalLight('#dfeaff', 0.7); f.position.set(120, 60, 40); scene.add(f);

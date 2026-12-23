@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      matrix: { scenario: [build, handles, tools, library, assistant, people, sharing, login] }
+      matrix: { scenario: [build, handles, tools, library, assistant, people, sharing, bumps, looks, login] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

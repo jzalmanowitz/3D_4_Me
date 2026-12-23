@@ -1,6 +1,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { Matrix4, Vector3 } from 'three';
 import { GeometryError, meshStore, surfaceFrom, wasm, worldSolid, worldSurface } from './engine';
+import { imageStore } from './texture';
 import { DEFAULT_SETTINGS, type Doc, type MeshData, type Node, type Settings } from './types';
 
 /* ---------- design files ---------- */
@@ -12,6 +13,7 @@ function b64(a: ArrayBufferView): string {
 }
 const unb64 = (s: string) => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; };
 const meshIds = (nodes: Node[], out = new Set<string>()) => { for (const n of nodes) { if (n.mesh) out.add(n.mesh); if (n.children) meshIds(n.children, out); } return out; };
+const imageIds = (nodes: Node[], out = new Set<string>()) => { for (const n of nodes) { if (n.texture?.image) out.add(n.texture.image); if (n.children) imageIds(n.children, out); } return out; };
 const encoded = new Map<string, { v: string; t: string }>();
 
 export function toDoc(nodes: Node[], settings: Settings): Doc {
@@ -21,12 +23,14 @@ export function toDoc(nodes: Node[], settings: Settings): Doc {
     let e = encoded.get(id); if (!e) encoded.set(id, (e = { v: b64(m.v), t: b64(m.t) }));
     meshes[id] = e;
   }
-  return { format: '3d4me', version: 1, settings, nodes, meshes };
+  const images: NonNullable<Doc['images']> = {}; for (const id of imageIds(nodes)) { const m = imageStore.get(id); if (m) images[id] = { w: m.w, h: m.h, px: b64(m.px) }; }
+  return { format: '3d4me', version: 1, settings, nodes, meshes, ...(Object.keys(images).length ? { images } : {}) };
 }
 export function fromDoc(d: Doc): { nodes: Node[]; settings: Settings } {
   if (d?.format !== '3d4me' || !Array.isArray(d.nodes)) throw new Error('This is not a 3D_4_Me design file');
   if (d.version > 1) throw new Error('This design was made with a newer version of 3D_4_Me');
   for (const [id, m] of Object.entries(d.meshes ?? {})) if (!meshStore.has(id)) meshStore.set(id, { v: new Float32Array(unb64(m.v)), t: new Uint32Array(unb64(m.t)) });
+  for (const [id, m] of Object.entries(d.images ?? {})) if (!imageStore.has(id)) imageStore.set(id, { w: m.w, h: m.h, px: new Uint8Array(unb64(m.px)) });
   return { nodes: d.nodes, settings: { ...DEFAULT_SETTINGS, ...d.settings } };
 }
 

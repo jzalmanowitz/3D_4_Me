@@ -2,8 +2,10 @@ import { volume } from '../core/engine';
 import * as ops from '../core/ops';
 import { shapeDef, SHAPES } from '../core/shapes';
 import { Euler, Quaternion } from 'three';
-import type { Node, Params, Vec3 } from '../core/types';
-import { fail, h, icon } from './dom';
+import { DEFAULT_TEXTURE, PATTERN_NAMES, PLACES } from '../core/texture';
+import { FINISHES, LIGHTS, type Node, type Params, type Texture, type Vec3 } from '../core/types';
+import { fail, h, icon, pickFiles } from './dom';
+import { readHeights } from './files';
 import type { Store } from './store';
 
 export const fmt = (mm: number, u: 'mm' | 'in') => String(+(u === 'in' ? mm / 25.4 : mm).toFixed(u === 'in' ? 3 : 2));
@@ -24,13 +26,14 @@ export function inspector(store: Store, act: (name: string) => void, edit: (n: N
   let live: (() => void)[] = [];
   function render() {
     const sel = store.selected, u = store.settings.units, one = sel.length === 1 ? sel[0] : null;
-    const key = `${sel.map(n => n.id)}|${sel.map(n => `${n.locked}${n.hole}${n.color}${n.multicolor}`)}|${u}|${one?.kind}|${sel.length ? '' : store.nodes.map(n => n.id + n.name + n.hidden + n.locked + n.color + n.hole) + JSON.stringify(store.settings)}`;
+    const key = `${sel.map(n => n.id)}|${sel.map(n => `${n.locked}${n.hole}${n.color}${n.multicolor}`)}|${u}|${sel.map(n => n.finish)}|${one?.kind}|${one?.texture ? one.texture.pattern + one.texture.on + one.texture.carve + one.texture.invert + one.texture.fit : ''}|${sel.length ? '' : store.nodes.map(n => n.id + n.name + n.hidden + n.locked + n.color + n.hole) + JSON.stringify(store.settings)}`;
     if (key === last) { live.forEach(f => f()); return; } last = key; live = [];
     if (!sel.length) { root.replaceChildren(...overview()); return; }
     const kids: (HTMLElement | null)[] = [], cur = () => store.selected[0] ?? sel[0], ro = sel.some(n => n.locked);
     if (one) { const i = h('input', { type: 'text', value: one.name, 'aria-label': 'Name', class: 'name', maxlength: 80 }); i.onchange = () => { const v = i.value.trim(); if (v) store.replace([{ ...cur(), name: v }]); }; kids.push(i); } else kids.push(h('h2', {}, `${sel.length} objects`));
     kids.push(h('div', { class: 'seg' }, h('button', { class: sel.every(n => !n.hole) ? 'on' : '', onclick: () => act('solid'), title: 'Solid (S)' }, 'Solid'), h('button', { class: `hole ${sel.every(n => n.hole) ? 'on' : ''}`, onclick: () => act('hole'), title: 'Hole (H)' }, 'Hole')));
     if (!sel.every(n => n.hole)) { const c = h('input', { type: 'color', value: sel[0].color, 'aria-label': 'Custom colour' }); c.onchange = () => set(n => ({ ...n, color: c.value, multicolor: n.kind === 'group' ? false : n.multicolor })); kids.push(h('div', { class: 'swatches' }, ...SWATCH.map(s => h('button', { style: `background:${s}`, 'aria-label': `Colour ${s}`, class: sel.every(n => n.color === s && !n.multicolor) ? 'on' : '', onclick: () => set(n => ({ ...n, color: s, multicolor: n.kind === 'group' ? false : n.multicolor })) })), c)); }
+    if (!sel.every(n => n.hole)) { const f = h('select', { 'aria-label': 'Look' }, ...FINISHES.map(o => h('option', { value: o }, o))); f.value = sel[0].finish ?? 'Plastic'; f.onchange = () => set(n => ({ ...n, finish: f.value })); kids.push(h('label', { class: 'field' }, 'Look (screen only)', f)); }
     if (one?.kind === 'group' && !one.hole) { const c = h('input', { type: 'checkbox' }); c.checked = !!one.multicolor; c.onchange = () => set(n => ({ ...n, multicolor: c.checked })); kids.push(h('label', { class: 'check' }, c, 'Keep each part’s colour')); }
     if (one) {
       const def = shapeDef(one.kind), len = (s: string) => parseLength(s, u);
@@ -43,6 +46,11 @@ export function inspector(store: Store, act: (name: string) => void, edit: (n: N
         return h('div', { class: 'slider' }, numberBox(p.label, () => String(+Number(val()).toFixed(2)), v => { const x = parseFloat(v); if (Number.isFinite(x)) put(lim(x)); }), r);
       })));
       if (one.kind === 'sketch') kids.push(h('button', { onclick: () => edit(cur()) }, icon('pen'), 'Edit outline'));
+      const tx = one.texture, tex = (t: Partial<Texture>) => set(n => ({ ...n, texture: { ...(n.texture ?? DEFAULT_TEXTURE), ...t } })), choose = (label: string, v: string, o: string[], put: (v: string) => void) => { const s = h('select', { 'aria-label': label }, ...o.map(x => h('option', { value: x }, x))); s.value = v; s.onchange = () => put(s.value); return h('label', { class: 'field' }, label, s); };
+      const tick = (label: string, k: 'carve' | 'invert' | 'fit') => { const c = h('input', { type: 'checkbox' }); c.checked = !!tx?.[k]; c.onchange = () => tex({ [k]: c.checked }); return h('label', { class: 'check' }, c, label); }, limit = (v: string, a: number, b: number, k: 'depth' | 'scale') => { const x = len(v); if (Number.isFinite(x)) tex({ [k]: Math.min(b, Math.max(a, x)) }); };
+      const picture = async () => { const f = (await pickFiles('image/png,image/jpeg,image/webp'))[0]; if (f) try { tex({ pattern: 'Picture', image: await readHeights(f), fit: true, on: 'Top' }); } catch (e) { fail(e); } last = ''; render(); };
+      kids.push(h('fieldset', {}, h('legend', {}, 'Surface bumps'), choose('Pattern', tx?.pattern ?? 'None', ['None', ...PATTERN_NAMES], v => { if (v === 'None') set(n => ({ ...n, texture: undefined })); else if (v === 'Picture') picture(); else tex({ pattern: v, image: undefined, fit: false }); }),
+        ...(tx ? [h('div', { class: 'two' }, numberBox(`Depth (${u})`, () => fmt(cur().texture?.depth ?? 0, u), v => limit(v, 0.05, 20, 'depth')), tx.fit ? null : numberBox(`Repeat (${u})`, () => fmt(cur().texture?.scale ?? 0, u), v => limit(v, 0.5, 200, 'scale'))), choose('Where', tx.on, PLACES, v => tex({ on: v })), tick('Carve in instead of raise', 'carve'), tick('Swap high and low', 'invert'), tx.pattern === 'Picture' ? tick('Fit once on each side', 'fit') : null, h('p', { class: 'hint' }, 'These bumps are part of the shape, so they print.')] : [])));
       const box = () => ops.toFrame(store.frame, cur().pos), euler = () => new Euler().setFromQuaternion(new Quaternion(...cur().quat), 'ZYX');
       kids.push(h('fieldset', {}, h('legend', {}, `Size (${u})`), h('div', { class: 'three' }, ...['Width', 'Depth', 'Height'].map((l, i) => numberBox(l, () => fmt(cur().size[i], u), v => { const x = len(v); if (x > 0) act(`size:${i}:${x}`); })))));
       kids.push(h('fieldset', {}, h('legend', {}, `Centre position (${u})`), h('div', { class: 'three' }, ...['X', 'Y', 'Z'].map((l, i) => numberBox(l, () => fmt(box()[i], u), v => { const x = len(v); if (Number.isFinite(x)) set(n => { const p = ops.toFrame(store.frame, n.pos); p[i] = x; return { ...n, pos: ops.tidy(ops.fromFrame(store.frame, p)) }; }); })))));
@@ -57,7 +65,7 @@ export function inspector(store: Store, act: (name: string) => void, edit: (n: N
     const s = store.settings, sel = (label: string, v: string, o: [string, string][], put: (v: string) => void) => { const e = h('select', { 'aria-label': label }, ...o.map(([k, t]) => h('option', { value: k }, t))); e.value = v; e.onchange = () => put(e.value); return h('label', { class: 'field' }, label, e); }, len = (x: string) => parseLength(x, s.units);
     const side = (l: string, k: 'planeW' | 'planeD') => numberBox(l, () => fmt(store.settings[k], s.units), v => { const x = len(v); if (x >= 10 && x <= 2000) store.setSettings({ [k]: x }); });
     return [h('h2', {}, 'Objects'), store.nodes.length ? h('ul', { class: 'objects' }, ...store.nodes.map(n => h('li', { class: n.hidden ? 'off' : '' }, h('button', { class: 'pick', onclick: () => store.select([n.id]) }, h('i', { class: n.hole ? 'chip hole' : 'chip', style: n.hole ? '' : `background:${n.color}` }), n.name), n.locked ? icon('lock') : null, h('button', { class: 'ghost', 'aria-label': n.hidden ? `Show ${n.name}` : `Hide ${n.name}`, onclick: () => store.replace([{ ...n, hidden: !n.hidden }]) }, icon(n.hidden ? 'hidden' : 'eye'))))) : h('p', { class: 'hint' }, 'Drag a shape from the left onto the plane, or drop an STL file here.'),
-      h('h2', {}, 'Workspace'), sel('Snap', String(s.snap), [['0', 'Off'], ['0.1', '0.1 mm'], ['0.25', '0.25 mm'], ['0.5', '0.5 mm'], ['1', '1 mm'], ['2', '2 mm'], ['5', '5 mm'], ['3.175', '1/8 in'], ['1.5875', '1/16 in']], v => store.setSettings({ snap: +v })), sel('Units', s.units, [['mm', 'Millimetres'], ['in', 'Inches']], v => store.setSettings({ units: v as 'mm' | 'in' })), h('div', { class: 'two' }, side('Plane width', 'planeW'), side('Plane depth', 'planeD'))];
+      h('h2', {}, 'Workspace'), sel('Light', s.light ?? 'Soft', LIGHTS.map(l => [l, l === 'Soft' ? 'Soft' : `${l} (shadows)`] as [string, string]), v => store.setSettings({ light: v })), sel('Snap', String(s.snap), [['0', 'Off'], ['0.1', '0.1 mm'], ['0.25', '0.25 mm'], ['0.5', '0.5 mm'], ['1', '1 mm'], ['2', '2 mm'], ['5', '5 mm'], ['3.175', '1/8 in'], ['1.5875', '1/16 in']], v => store.setSettings({ snap: +v })), sel('Units', s.units, [['mm', 'Millimetres'], ['in', 'Inches']], v => store.setSettings({ units: v as 'mm' | 'in' })), h('div', { class: 'two' }, side('Plane width', 'planeW'), side('Plane depth', 'planeD'))];
   }
   store.subscribe(render); render(); return root;
 }

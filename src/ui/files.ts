@@ -3,7 +3,8 @@ import { wasm } from '../core/engine';
 import { parseModel, repair } from '../core/io';
 import * as ops from '../core/ops';
 import { SKETCH } from '../core/shapes';
-import type { Node } from '../core/types';
+import { imageStore } from '../core/texture';
+import { uid, type Node } from '../core/types';
 import { toast } from './dom';
 
 export const MODEL_TYPES = '.stl,.obj,.3mf,.svg';
@@ -30,6 +31,12 @@ function readSVG(text: string, name: string): Node {
   const out = all.toPolygons().map(c => c.map(([x, y]) => [x, y])); all.delete();
   if (!out.length) throw new Error('The SVG has no closed shapes. Convert text and lines to paths first');
   return sketchNode(out, name);
+}
+/** A picture as a height map: light is high, see-through is low. */
+export async function readHeights(file: File): Promise<string> {
+  let b: ImageBitmap; try { b = await createImageBitmap(file); } catch { throw new Error('That picture could not be read. Use PNG or JPG'); }
+  const k = Math.min(1, 256 / Math.max(b.width, b.height)), w = Math.max(1, Math.round(b.width * k)), hh = Math.max(1, Math.round(b.height * k)), c = document.createElement('canvas'); c.width = w; c.height = hh; const x = c.getContext('2d')!; x.fillStyle = '#000'; x.fillRect(0, 0, w, hh); x.drawImage(b, 0, 0, w, hh); b.close();
+  const d = x.getImageData(0, 0, w, hh).data, px = new Uint8Array(w * hh); for (let i = 0; i < px.length; i++) px[i] = Math.round(0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]); const id = uid(); imageStore.set(id, { w, h: hh, px }); return id;
 }
 /** Read a model file into nodes, centred on the plane as one arrangement. */
 export async function importFile(file: File): Promise<Node[]> {

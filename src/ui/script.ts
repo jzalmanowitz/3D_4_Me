@@ -27,7 +27,7 @@ export function scripting(store: Store, view: Viewport, name: () => string, save
     check() {
       const solids = store.nodes.filter((n: Node) => !n.hole && !n.hidden), notes: string[] = []; if (!solids.length) return { ready: false, notes: ['There are no solid objects'] };
       for (const n of store.nodes) if (n.hole) notes.push(`"${n.name}" is a loose hole. Group it with a solid to make it cut`);
-      for (const n of solids) { const z = (describe(n).min as number[])[2]; if (z < -0.001) notes.push(`"${n.name}" goes ${-z} mm below the plane`); else if (z > 0.001) notes.push(`"${n.name}" starts ${z} mm above the plane, which is fine if something holds it up`); }
+      for (const n of solids) { const z = (describe(n).min as number[])[2]; if (z < -0.01) notes.push(`"${n.name}" goes ${-z} mm below the plane`); else if (z > 0.01) notes.push(`"${n.name}" starts ${z} mm above the plane, which is fine if something holds it up`); }
       const stl = exportNodes(solids, 'stl'); return { ready: !notes.length, triangles: (stl.length - 84) / 50, notes };
     },
   };

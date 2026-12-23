@@ -3,7 +3,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { bounds, boundsOf } from '../core/engine';
 import * as ops from '../core/ops';
 import { WORLD, type Node, type Vec3 } from '../core/types';
-import { applyTransform, buildGeometry, geometryKey, holeMaterial, lights, solidMaterial } from './render';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { applyTransform, buildGeometry, geometryKey, holeMaterial, lamps, solidMaterial } from './render';
 import type { Store } from './store';
 import { fail, h } from './dom';
 
@@ -19,6 +20,14 @@ export class Viewport {
   private controls: OrbitControls; private grid = new THREE.Group(); private gridKey = ''; private dirty = true; private alive = true; private overlay = h('div', { class: 'overlay' }); private cube = h('div', { class: 'cube' });
   private handles: { el: HTMLElement; at: () => THREE.Vector3; shift?: [THREE.Vector3, number] }[] = []; private handleKey = ''; private box: THREE.LineSegments; private rule: THREE.Line; private rulePts: THREE.Vector3[] = []; private busy = false; private ro: ResizeObserver;
 
+  private lamp = new THREE.Group(); private lampKey = ''; private ground: THREE.Mesh;
+  private room: THREE.Texture | null = null;
+  private relight() {
+    // Reflections cost start-up time on machines without a graphics card, so make them only when something shows them.
+    const { light = 'Soft', planeW, planeD } = this.store.settings, shiny = light !== 'Soft' || this.store.nodes.some(n => /Glossy|Metal|Glass/.test(n.finish ?? '')), k = `${light}|${planeW}|${planeD}|${shiny}`; if (k === this.lampKey) return; this.lampKey = k;
+    this.lamp.traverse(o => { (o as THREE.DirectionalLight).shadow?.dispose?.(); }); this.scene.remove(this.lamp); this.lamp = lamps(light, Math.max(planeW, planeD) / 2); this.scene.add(this.lamp); this.ground.visible = light !== 'Soft'; this.ground.scale.set(planeW, planeD, 1); this.scene.environmentIntensity = light === 'Soft' ? 0.25 : 0.4;
+    if (shiny && !this.room) { const pm = new THREE.PMREMGenerator(this.renderer), r = new RoomEnvironment(); this.room = pm.fromScene(r, 0.04, 0.1, 100, { size: 64 }).texture; pm.dispose(); r.dispose(); } this.scene.environment = shiny ? this.room : null;
+  }
   constructor(private store: Store) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true }); this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     const c = this.renderer.domElement; c.tabIndex = 0; c.setAttribute('aria-label', '3D workspace');
@@ -28,7 +37,8 @@ export class Viewport {
     c.addEventListener('pointerdown', e => this.down(e)); c.addEventListener('contextmenu', e => e.preventDefault());
     this.controls = new OrbitControls(this.persp, c); this.controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }; this.controls.zoomToCursor = true; this.controls.maxDistance = 4000; this.controls.minDistance = 2;
     this.controls.addEventListener('change', () => this.invalidate());
-    lights(this.scene); this.scene.add(this.grid, this.group);
+    this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFShadowMap; this.scene.add(this.grid, this.group, this.lamp);
+    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.28, depthWrite: false })); this.ground.receiveShadow = true; this.ground.renderOrder = -1; this.scene.add(this.ground);
     this.box = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: '#0f8b8d', depthTest: false, transparent: true, opacity: 0.8 })); this.box.renderOrder = 5; this.box.visible = false;
     this.rule = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#d1345b', depthTest: false })); this.rule.renderOrder = 6; this.rule.visible = false; this.scene.add(this.box, this.rule);
     this.buildCube(); this.home(); store.subscribe(() => this.sync());
@@ -36,7 +46,7 @@ export class Viewport {
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(this.el);
     const loop = () => { if (!this.alive) return; requestAnimationFrame(loop); if (this.dirty) { this.dirty = false; this.draw(); } }; loop();
   }
-  dispose() { this.alive = false; this.ro.disconnect(); this.controls.dispose(); removeEventListener('themechange', this.theme); for (const i of this.items.values()) this.drop(i); this.renderer.dispose(); this.renderer.forceContextLoss(); }
+  dispose() { this.alive = false; this.ro.disconnect(); this.controls.dispose(); this.room?.dispose(); removeEventListener('themechange', this.theme); for (const i of this.items.values()) this.drop(i); this.renderer.dispose(); this.renderer.forceContextLoss(); }
   invalidate() { this.dirty = true; }
   private theme = () => { this.scene.background = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue('--stage').trim() || '#e9eeec'); this.gridKey = ''; this.sync(); };
   private resize() { const w = this.el.clientWidth || 1, hh = this.el.clientHeight || 1; this.renderer.setSize(w, hh); this.persp.aspect = w / hh; this.persp.updateProjectionMatrix(); this.fitOrtho(); this.draw(); }
@@ -47,20 +57,20 @@ export class Viewport {
   sync() {
     const seen = new Set<string>(), sel = new Set(this.store.selection);
     for (const n of this.store.nodes) {
-      seen.add(n.id); let it = this.items.get(n.id); const key = geometryKey(n), look = `${n.color}|${n.hole}|${n.multicolor}`;
+      seen.add(n.id); let it = this.items.get(n.id); const key = geometryKey(n), look = `${n.color}|${n.hole}|${n.multicolor}|${n.finish}`;
       if (!it || it.key !== key || it.look !== look) {
         try {
-          const geo = it && it.key === key ? it.mesh.geometry.clone() : buildGeometry(n), mesh = new THREE.Mesh(geo, n.hole ? holeMaterial() : solidMaterial(n)); mesh.userData.id = n.id;
-          const edges = geo.attributes.position.count / 3 < EDGE_LIMIT ? new THREE.LineSegments(new THREE.EdgesGeometry(geo, 32), new THREE.LineBasicMaterial({ transparent: true })) : null; if (edges) mesh.add(edges);
+          const geo = it && it.key === key ? it.mesh.geometry.clone() : buildGeometry(n), mesh = new THREE.Mesh(geo, n.hole ? holeMaterial() : solidMaterial(n)); mesh.userData.id = n.id; mesh.castShadow = !n.hole && n.finish !== 'Glass'; mesh.receiveShadow = !n.hole;
+          const edges = !n.texture && geo.attributes.position.count / 3 < EDGE_LIMIT ? new THREE.LineSegments(new THREE.EdgesGeometry(geo, 32), new THREE.LineBasicMaterial({ transparent: true })) : null; if (edges) mesh.add(edges);
           if (it) this.drop(it); it = { mesh, edges, key, look }; this.items.set(n.id, it); this.group.add(mesh);
         } catch (e) { fail(e); continue; }
       }
-      applyTransform(it.mesh, n); it.mesh.visible = !n.hidden; it.mesh.renderOrder = n.hole ? 2 : 0;
+      applyTransform(it.mesh, n); it.mesh.visible = !n.hidden; it.mesh.renderOrder = n.hole ? 2 : n.finish === 'Glass' ? 1 : 0;
       const on = sel.has(n.id); if (it.edges) { const m = it.edges.material as THREE.LineBasicMaterial; m.color.set(on ? '#0f8b8d' : '#10222a'); m.opacity = on ? 1 : 0.32; }
       const mat = it.mesh.material as THREE.MeshStandardMaterial; mat.emissive.set(on ? '#0f8b8d' : '#000000'); mat.emissiveIntensity = on ? 0.16 : 0;
     }
     for (const [id, i] of this.items) if (!seen.has(id)) { this.drop(i); this.items.delete(id); }
-    this.buildGrid(); this.buildHandles(); this.invalidate();
+    this.relight(); this.buildGrid(); this.buildHandles(); this.invalidate();
   }
   private buildGrid() {
     const { planeW: w, planeD: d } = this.store.settings, f = this.store.frame, k = `${w}|${d}`; this.grid.position.set(...f.pos); this.grid.quaternion.set(...f.quat);

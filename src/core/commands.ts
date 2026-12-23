@@ -2,7 +2,8 @@ import { Euler, Quaternion } from 'three';
 import { bounds, boundsOf, volume, worldSolid } from './engine';
 import * as ops from './ops';
 import { shapeDef, SHAPES, SKETCH } from './shapes';
-import { WORLD, type Node, type Params, type Vec3 } from './types';
+import { DEFAULT_TEXTURE, PATTERN_NAMES, PLACES } from './texture';
+import { FINISHES, WORLD, type Node, type Params, type Texture, type Vec3 } from './types';
 
 /**
  * Text commands for scripts and AI assistants. Pure: takes a node list and
@@ -13,7 +14,7 @@ export interface Outcome { nodes: Node[]; selection: string[] | null; results: u
 const r2 = (v: number) => { const x = Math.round(v * 1000) / 1000; return x === 0 ? 0 : x; };
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
-const FIELDS = ['name', 'size', 'at', 'rotation', 'color', 'hole', 'params', 'locked', 'hidden'];
+const FIELDS = ['name', 'size', 'at', 'rotation', 'color', 'hole', 'params', 'texture', 'finish', 'locked', 'hidden'];
 const KEYS: Record<string, string[]> = {
   list: [], add: ['shape', 'outline', ...FIELDS], change: ['target', ...FIELDS], move: ['target', 'by'], turn: ['target', 'axis', 'degrees'],
   group: ['targets', 'name', 'mode', 'color'], ungroup: ['target'], copy: ['target', 'by', 'times', 'name'], delete: ['target'], select: ['target'],
@@ -34,6 +35,8 @@ export const HELP = {
     measure: { do: 'measure', target: 'A', other: 'B (optional: gives the gap and whether they overlap)' },
   },
   tips: ['A hole only cuts once it is grouped with a solid.', 'Make holes poke out past the surface they cut (e.g. 1 mm each side) so no thin skin is left.', 'Give objects names so later commands can find them.'],
+  texture: { about: 'Raised or carved surface patterns. They are real geometry, so they are in the STL and they print. Use with add or change; texture: null removes it.', example: { do: 'change', target: 'Grip', texture: { pattern: 'Knurl', depth: 0.8, scale: 4, on: 'Sides', carve: false } }, patterns: PATTERN_NAMES.filter(p => p !== 'Picture'), on: PLACES, scale: 'mm per repeat, 0.5 to 200', depth: 'mm, 0.05 to 20', tip: 'For a 0.4 mm nozzle use scale 2 or more and depth 0.4 or more. A picture can only be added by hand in the side panel.' },
+  finish: `Screen look only, never in the STL: ${FINISHES.join(', ')}`,
   shapes: Object.fromEntries(SHAPES.map(s => [s.kind, { size: s.size, params: Object.fromEntries(s.params.map(p => [p.key, p.options ? p.options : p.type === 'text' ? 'text' : `${p.min} to ${p.max}, default ${p.def}`])) }])),
 };
 
@@ -42,6 +45,8 @@ export function describe(n: Node): Record<string, unknown> {
   const o: Record<string, unknown> = { id: n.id, name: n.name, shape: n.kind, hole: n.hole, color: n.color, size: n.size.map(r2), at: [r2((b.min[0] + b.max[0]) / 2), r2((b.min[1] + b.max[1]) / 2), r2(b.min[2])],
     rotation: [e.x, e.y, e.z].map(v => r2((v * 180) / Math.PI)), min: b.min.map(r2), max: b.max.map(r2), volume_mm3: r2(volume(n)) };
   if (n.kind !== 'sketch' && Object.keys(n.params).length) o.params = n.params;
+  if (n.texture) { const { image: _, ...t } = n.texture; o.texture = t; }
+  if (n.finish) o.finish = n.finish;
   if (n.locked) o.locked = true; if (n.hidden) o.hidden = true; if (n.children) o.parts = n.children.map(c => `${c.name} (${c.hole ? 'hole' : c.kind})`);
   return o;
 }
@@ -62,6 +67,15 @@ function applyFields(n: Node, c: Command, isNew: boolean): Node {
       p[k] = d.type === 'int' ? Math.round(v) : v;
     }
     n = ops.setParams(n, p);
+  }
+  if (c.finish !== undefined) { if (!FINISHES.includes(String(c.finish))) throw new Error(`"finish" must be one of: ${FINISHES.join(', ')}`); n = { ...n, finish: String(c.finish) }; }
+  if (c.texture === null) n = { ...n, texture: undefined };
+  else if (c.texture !== undefined) {
+    const t = c.texture as Texture, was = n.texture ?? DEFAULT_TEXTURE; if (typeof t !== 'object') throw new Error('"texture" must be a set of options, or null to remove it');
+    for (const k of Object.keys(t)) if (!['pattern', 'depth', 'scale', 'on', 'carve', 'invert', 'fit'].includes(k)) throw new Error(`"texture" does not take "${k}". It takes: pattern, depth, scale, on, carve, invert, fit`);
+    const next = { ...was, ...t }; if (!PATTERN_NAMES.includes(next.pattern) || (next.pattern === 'Picture' && !next.image)) throw new Error(`"pattern" must be one of: ${PATTERN_NAMES.filter(p => p !== 'Picture').join(', ')}`);
+    if (!PLACES.includes(next.on)) throw new Error(`"on" must be one of: ${PLACES.join(', ')}`); if (!isNum(next.depth) || next.depth < 0.05 || next.depth > 20) throw new Error('"depth" must be a number from 0.05 to 20'); if (!isNum(next.scale) || next.scale < 0.5 || next.scale > 200) throw new Error('"scale" must be a number from 0.5 to 200');
+    n = { ...n, texture: { ...next, carve: !!next.carve, invert: !!next.invert, fit: !!next.fit } };
   }
   if (c.size !== undefined) { const s = vec(c.size, 'size'); if (s.some(v => v < 0.01 || v > 10000)) throw new Error('Every size must be from 0.01 to 10000 mm'); n = { ...n, size: s as Vec3 }; }
   if (c.rotation !== undefined) { const [x, y, z] = vec(c.rotation, 'rotation').map(v => (v * Math.PI) / 180), q = new Quaternion().setFromEuler(new Euler(x, y, z, 'ZYX')); n = { ...n, quat: [q.x, q.y, q.z, q.w] }; }

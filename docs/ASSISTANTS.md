@@ -21,6 +21,7 @@ There are two equal ways in. Neither adds anything to the server: commands act o
 - Lengths are millimetres, angles are degrees, Z is up.
 - `at` is `[centre x, centre y, lowest z]`.
 - A list of commands is all-or-nothing and is one undo step.
+- `texture` adds bumps that print, for example `{"pattern": "Knurl", "scale": 4, "depth": 0.8, "on": "Sides"}`. `finish` changes only the look on screen.
 - A hole cuts only after it is grouped with a solid. Let it poke out 1 mm past each surface.
 
 ```json
