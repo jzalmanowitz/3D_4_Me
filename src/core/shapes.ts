@@ -3,6 +3,7 @@ import type { Params, Vec3 } from './types';
 import { buildCutter, CORNER, cutterAnchor, cutterSize, formOf, FORMS, FRAME, INSIDE_FORMS, isRim, STRAIGHT, TOP } from './cutter';
 import { textContours, FONT_NAMES } from './fonts';
 import { lattice, type Pattern } from './lattice';
+import { mobius, mobiusBand } from './mobius';
 import { CURVES, frenchCurve, mushroom, MUSHROOM_PARTS } from './organic';
 import { CUTTER, FEMALE, female, male, METRIC_SIZES, PIPE_SIZES, STANDARDS, threadBox, threadHeight } from './thread';
 
@@ -139,6 +140,9 @@ export const SHAPES: ShapeDef[] = [
       const r = Math.min(s[2] / 2, s[0] / 4 - 1e-3), R = s[0] / 2 - r;
       return lathe(m, ring(r, n(p, 'steps', 20)).map(([x, y]) => [x + R, y] as P2), n(p, 'sides', 48));
     } },
+  { kind: 'mobius', label: 'Möbius strip', color: '#d9488b', size: [50, 46, 14], hint: 'An odd number of half twists gives a true Möbius strip, with one side and one edge. It needs supports to print.', build: mobius,
+    natural: (_m, p, s, changed) => { if (!changed) return s; const b = mobiusBand(p, s[0]).size; return [s[0], b[1], b[2]]; },
+    params: [num('band', 'Band width (mm)', 14, 1, 200), num('thick', 'Thickness (mm)', 3, 0.4, 50, 0.1), int('twists', 'Half twists', 1, 1, 9), int('steps', 'Smoothness', 120, 48, 360)] },
   { kind: 'polygon', label: 'Polygon', color: '#7a86d6', size: [20, 17.32, 10], params: [int('sides', 'Sides', 6, 3, 24)],
     build: (m, p) => { const k = n(p, 'sides', 6); return m.Manifold.extrude([ring(10, k, flat(k))], 1); } },
   { kind: 'star', label: 'Star', color: '#ffb400', size: [24, 24, 6], params: [int('points', 'Points', 5, 3, 32), num('inner', 'Inner size %', 45, 5, 95, 1)],

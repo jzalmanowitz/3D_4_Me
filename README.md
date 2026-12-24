@@ -1,34 +1,112 @@
 # 3D_4_Me
 
-Simple 3D design in your browser, running on your own server. Drag in shapes, turn some into holes, group them, and export an STL for your printer. No cloud, no passwords to remember, and it works without an internet connection.
+Simple 3D design in your browser, running on your own server. Drag in shapes, turn some into holes, group them, and export an STL for your printer. No cloud, no accounts, and it works without an internet connection.
 
-![Editor](docs/editor.png)
+![The editor with a filleted post mount, a Voronoi vase, a mushroom, pipe threads and a knurled knob](docs/editor.png)
 
-## What it does
+**Contents:** [Shapes](#shapes) · [Editing](#editing) · [Fillets and chamfers](#fillets-and-chamfers) · [Surfaces, looks and light](#surfaces-looks-and-light) · [Files](#files) · [People and sharing](#people-and-sharing) · [Claude and other assistants](#claude-and-other-assistants) · [Shortcuts](#shortcuts) · [Run it](#run-it) · [Development](#development) · [License](#license)
 
-- **Shapes:** 18 everyday solids including text, gears, stars and rounded boxes, plus freehand outlines
-- **Organic shapes:** Voronoi, Delaunay and honeycomb nets as panels, discs, tubes and balls; low-poly terrain; French curves; mushrooms with real gills
-- **Threads:** male, female, and a cutter that puts a threaded hole in your own part. NPT, BSPT, BSPP (G) and metric at true size, with an adjustable print gap
-- **Fillets and chamfers:** cutters that round or bevel an edge. Set the size, click the edges you want, and group. They fit straight edges, cylinder rims, holes, a whole box top and corners. An inside fillet fills the corner where a wall or post meets a plate, for a stronger joint
-- **Holes and groups:** cut, join or keep only the overlap; ungroup at any time to change the parts
-- **Exact control:** drag handles or type sizes (`25.4`, `1in`, `20+2.5`), with snapping, align, mirror, measure, and a workplane you can place on any face
-- **Surface bumps that print:** knurl, bricks, wood, honeycomb and more, or your own picture as a height map. They are real geometry, so they are in the STL
-- **Looks and light:** plastic, matte, glossy, metal or glass, with soft, sun or studio light (screen only)
-- **Files:** import STL, OBJ, 3MF and SVG; export STL, 3MF with colours, OBJ and SVG. Small faults in imported meshes are repaired, and imported parts can be cut and grouped like any other
-- **Stays responsive:** heavy cuts run in the background with a progress box and a Cancel button
-- **Safe storage:** autosave, undo, earlier versions, trash, one-click backup, and a warning when two tabs edit the same design
-- **A place for everyone:** pick your name to get your own designs and parts. Share a project so several people work on the same one, or send someone a copy
-- **Assistant friendly:** [exact text commands](docs/ASSISTANTS.md) that Claude and other browser assistants can use
+## Shapes
 
-It does not do circuits, code blocks, simulations, or live editing by several people at once. People are there to keep things tidy, not private: anyone who can open the page can pick any name.
+Every shape has its own settings, and can be a solid or a hole.
 
-![Surface bumps, looks and studio light](docs/surfaces.png)
+| Group | What is in it |
+|---|---|
+| Everyday | Box (with rounded edges), cylinder, sphere, cone, pyramid, wedge, roof, dome, half round, tube, torus, Möbius strip, polygon, star, heart, gear, bullet, twist, and text in 16 fonts |
+| Organic | Voronoi, Delaunay, honeycomb, French curve, mushroom gills |
+| Edges | Fillet cutter, chamfer cutter, inside fillet |
+| Threads | Male thread, female thread |
+| Your own | **Draw** an outline by hand, **Import** a file, or keep any object in **My parts** to use again |
 
-![Organic nets](docs/organic.png)
+**Organic nets** come as flat or round panels, tubes and balls, with settings for the cells, the wall between them and how rounded the corners are. *Variation* gives a new random pattern. Delaunay can also make a low-poly landscape. To give your own shape a pattern, put a panel over it, select both and press **Overlap**.
 
-![Fillets and chamfers](docs/edges.png)
+![Voronoi, Delaunay and honeycomb panels, tubes and balls](docs/organic.png)
 
-Printed threads are for light duty and prototypes. Do not use them for gas, pressure or anything safety critical.
+**Threads** come in NPT, BSPT and BSPP (G) from 1/16 to 2 inch, and metric. Make a male thread with a hex grip, a female fitting, or a *Hole cutter* that puts the thread into your own part. The print gap is adjustable, so print a short test pair first. Printed threads are for light duty and prototypes: do not use them for gas, pressure or anything safety critical.
+
+![Male and female NPT, BSPT, BSPP and metric threads](docs/threads.png)
+
+## Editing
+
+- **Move, resize and turn** with handles, or type exact values. Sizes accept `25.4`, `1in` and `20+2.5`
+- **Group** to join solids and cut holes. **Overlap** keeps only the shared part. Ungroup at any time to change the pieces
+- **Align, mirror, duplicate and repeat, drop to the plane, measure**, and snap to a grid
+- **Workplane:** put the plane on any face and build from there
+- **Undo and redo**, lock and hide, millimetres or inches, light or dark, touch screens too
+- **Heavy cuts run in the background**, with a progress box and a Cancel button
+
+## Fillets and chamfers
+
+1. Drop in a **Fillet cutter** (round), a **Chamfer cutter** (slanted) or an **Inside fillet**, and set its size.
+2. Press **Put on an edge…** and click the edges you want. Click an edge again to take the cutter off.
+3. Press **Done**, then **Group**.
+
+The cutters round or bevel outside edges: straight edges, round edges, the edge of a hole, a whole box top, and corners. The inside fillet does the opposite. It adds material where two faces meet, which makes the joint stronger: along a wall, around a post or box, around the floor of a pocket, or in a corner. Round edges have to be true circles; ovals are not supported yet.
+
+![Left: fillets and chamfers cut into a block. Right: inside fillets under a wall and around a post](docs/edges.png)
+
+## Surfaces, looks and light
+
+- **Surface bumps that print:** ridges, rings, knurl, dots, waves, bricks, honeycomb, weave, wood and stone, or your own picture as a height map. They can be raised or carved, and they are real geometry, so they are in the STL. For a 0.4 mm nozzle, use a repeat of 2 mm or more and a depth of 0.4 mm or more
+- **Looks:** plastic, matte, glossy, metal or glass
+- **Light:** soft, sun or studio, the last two with shadows
+
+Looks and light are for the screen only.
+
+![Knurl and brick bumps, and five looks in studio light](docs/surfaces.png)
+
+## Files
+
+| | Formats |
+|---|---|
+| Import | STL, OBJ, 3MF, SVG |
+| Export | STL, 3MF with colours, OBJ, SVG of the bottom outline (for laser cutting), and the whole design as a 3D_4_Me file |
+
+Small faults in imported meshes are repaired. Imported parts can be cut and grouped like any other shape. With objects selected, a model export contains only the selection, and the menu says so.
+
+**Bringing in work from other tools:** export it there as STL (or OBJ/3MF) and drop the files onto the front page. Each becomes a design. Imported models are meshes, so the original separate shapes and settings are not recovered.
+
+Designs save themselves as you work. There are earlier versions to go back to, a trash, and a warning when two tabs edit the same design.
+
+## People and sharing
+
+Pick your name on the first page to get your own designs, parts and trash. **Share…** lets other people work on the same project, and **Send a copy to…** gives someone a separate one. Take turns on a shared project: changes by others show up within seconds, but it is not live editing by several people at once.
+
+People are there to keep things tidy, not private: anyone who can open the page can pick any name.
+
+![Choosing who is designing](docs/people.png)
+
+## Claude and other assistants
+
+An assistant that can use your browser can build with exact text commands and read real measurements back, through the **Commands** panel (`K`) or from the page with `window.app3d4me`:
+
+```json
+[
+  {"do": "add", "shape": "box", "name": "Plate", "size": [60, 40, 6]},
+  {"do": "add", "shape": "cylinder", "name": "Hole", "size": [5, 5, 8], "at": [0, 0, -1], "hole": true},
+  {"do": "group", "targets": "all", "name": "Mounting plate"}
+]
+```
+
+See [Using 3D_4_Me with Claude or another browser assistant](docs/ASSISTANTS.md).
+
+![The Commands panel beside a drilled post mount](docs/commands.png)
+
+## Shortcuts
+
+| Key | Does | Key | Does |
+|---|---|---|---|
+| Left drag | Move, or box-select | `H` / `S` | Hole / solid |
+| Right drag | Turn the view | `Ctrl+G` | Group (`Shift`: ungroup) |
+| Middle drag | Slide the view | `Ctrl+D` | Duplicate and repeat |
+| Wheel | Zoom | `D` | Drop to the plane |
+| `Shift`+click | Add to the selection | `L` / `M` | Align / mirror |
+| `Alt`+drag | Drag out a copy | `W` / `R` | Workplane / measure |
+| Arrows | Nudge (`Shift`: ten steps) | `F` / `O` | Zoom to fit / perspective or flat |
+| `Ctrl+↑` `Ctrl+↓` | Raise or lower | `Ctrl+L` / `Ctrl+H` | Lock / hide |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / redo | `K` | Commands |
+
+It does not do circuits, code blocks or simulations.
 
 ## Run it
 
@@ -49,9 +127,9 @@ Open `http://your-server:8340`. To put one password in front of the whole site, 
 
 The server speaks plain HTTP. If it can be reached from outside your home network, set a password and put it behind a reverse proxy with HTTPS that sends `X-Forwarded-Proto`.
 
-**Backups:** copy the data folder, or use *More → Download backup of these designs* for one person's work. Designs are ordinary JSON files.
+**Updating:** `git pull`, then `docker compose up -d --build`. Designs stay in the data volume. The version is at the bottom of every page, and tabs that are still open offer a refresh.
 
-**Bringing in work from other tools:** export it there as STL (or OBJ/3MF) and drop the files onto the front page. Each becomes a design. Imported models are meshes, so the original separate shapes and settings are not recovered.
+**Backups:** copy the data folder, or use *More → Download backup of these designs* for one person's work. Designs are ordinary JSON files.
 
 ## Development
 
@@ -71,4 +149,8 @@ Built on [Manifold](https://github.com/elalish/manifold), [three.js](https://thr
 
 ## License
 
-[PolyForm Noncommercial 1.0.0](LICENSE). Use it, change it and share it for free for any noncommercial purpose. Selling it, or using it commercially, is not allowed. The libraries and fonts it is built on keep their own licenses, listed in `public/licenses.txt`.
+**What you make is yours.** Design with it, print it and sell your work, as a person or a business.
+
+**The app itself is not for sale.** You can use it, change it and share it for free, but nobody may sell it, charge for access or hosting, put ads in it, or build it into a paid product.
+
+The full terms are [PolyForm Noncommercial 1.0.0 with an additional permission](LICENSE) for commercial design work. The libraries and fonts it is built on keep their own licenses, listed in [licenses.txt](public/licenses.txt).

@@ -1,8 +1,8 @@
 {
   "name": "3d-4-me",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "3D_4_Me: self-hosted, browser-based 3D design with simple solids and holes",
-  "license": "PolyForm-Noncommercial-1.0.0",
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "private": true,
   "engines": {
@@ -18,11 +18,21 @@
     "e2e": "node e2e/run.mjs"
   },
   "dependencies": {
+    "@fontsource/allo": "^5.2.2",
     "@fontsource/bangers": "^5.3.1",
     "@fontsource/bitter": "^5.3.1",
+    "@fontsource/bungee": "^5.3.1",
+    "@fontsource/freeman": "^5.3.1",
     "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/museomoderno": "^5.3.1",
     "@fontsource/pacifico": "^5.3.1",
     "@fontsource/rubik": "^5.3.1",
+    "@fontsource/silkscreen": "^5.3.1",
+    "@fontsource/spicy-rice": "^5.3.1",
+    "@fontsource/unbounded": "^5.3.1",
+    "@fontsource/vt323": "^5.3.1",
+    "@fontsource/yatra-one": "^5.3.1",
+    "@fontsource/zalando-sans-expanded": "^5.3.1",
     "fflate": "^0.8.4",
     "manifold-3d": "^4.0.0",
     "opentype.js": "^2.0.2",

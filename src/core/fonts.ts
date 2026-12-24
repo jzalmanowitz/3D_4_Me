@@ -1,7 +1,8 @@
 import type { Font } from 'opentype.js';
 import { parse } from 'opentype.js';
 
-export const FONT_NAMES = ['Rubik Bold', 'Rubik', 'Bitter Bold', 'Pacifico', 'Bangers', 'JetBrains Mono Bold'];
+export const FONT_NAMES = ['Rubik Bold', 'Rubik', 'Bitter Bold', 'Pacifico', 'Bangers', 'JetBrains Mono Bold',
+  'Unbounded Bold', 'Allo Bold', 'Zalando Sans Expanded Bold', 'Spicy Rice', 'Yatra One', 'Silkscreen', 'MuseoModerno Bold', 'Freeman', 'Bungee', 'VT323'];
 const fonts = new Map<string, Font>();
 export const registerFont = (name: string, data: ArrayBuffer) => { fonts.set(name, parse(data)); };
 
