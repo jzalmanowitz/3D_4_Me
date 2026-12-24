@@ -110,13 +110,32 @@ It does not do circuits, code blocks or simulations.
 
 ## Run it
 
-With Docker:
+With Docker, using the ready-made image (Intel/AMD and 64-bit ARM, such as a Raspberry Pi 4 or 5):
 
 ```sh
+docker run -d --name 3d4me --restart unless-stopped --init -p 8340:8340 -v 3d4me-data:/data ghcr.io/jzalmanowitz/3d_4_me:latest
+```
+
+Open `http://your-server:8340`. To put one password in front of the whole site, add `-e APP_PASSWORD=choose-something` before the image name.
+
+**Updating:** designs stay in the `3d4me-data` volume.
+
+```sh
+docker pull ghcr.io/jzalmanowitz/3d_4_me:latest
+docker rm -f 3d4me
+```
+
+Then run the first command again. The version is at the bottom of every page, and tabs that are still open offer a refresh.
+
+**Building it yourself:** this uses `compose.yml`, which also locks the container down further. It keeps designs in its own volume, separate from the one above. For a password, put `APP_PASSWORD=choose-something` in a `.env` file. To update, run `git pull` and the last line again.
+
+```sh
+git clone https://github.com/jzalmanowitz/3D_4_Me.git
+cd 3D_4_Me
 docker compose up -d --build
 ```
 
-Open `http://your-server:8340`. To put one password in front of the whole site, add `APP_PASSWORD=choose-something` to a `.env` file first. Without Docker, use Node 20.19 or newer: `npm ci && npm run build && npm start`.
+**Without Docker:** in the same folder, use Node 20.19 or newer: `npm ci && npm run build && npm start`.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -126,8 +145,6 @@ Open `http://your-server:8340`. To put one password in front of the whole site, 
 | `MAX_DESIGN_MB` | `200` | Largest design that can be saved |
 
 The server speaks plain HTTP. If it can be reached from outside your home network, set a password and put it behind a reverse proxy with HTTPS that sends `X-Forwarded-Proto`.
-
-**Updating:** `git pull`, then `docker compose up -d --build`. Designs stay in the data volume. The version is at the bottom of every page, and tabs that are still open offer a refresh.
 
 **Backups:** copy the data folder, or use *More → Download backup of these designs* for one person's work. Designs are ordinary JSON files.
 
