@@ -129,6 +129,8 @@ docker rm -f 3d4me
 
 Then run the first command again. The version is at the bottom of every page, and tabs that are still open offer a refresh.
 
+**Hearing about new versions:** on the [GitHub page](https://github.com/jzalmanowitz/3D_4_Me), choose **Watch → Custom → Releases**, and GitHub will notify you. The [changelog](CHANGELOG.md) lists what is new. The app itself never contacts the internet to check.
+
 **Building it yourself:** this uses `compose.yml`, which also locks the container down further. It keeps designs in its own volume, separate from the one above. For a password, put `APP_PASSWORD=choose-something` in a `.env` file. To update, run `git pull` and the last line again.
 
 ```sh

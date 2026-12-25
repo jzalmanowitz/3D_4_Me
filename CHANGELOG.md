@@ -1,0 +1,46 @@
+# Changelog
+
+What is new in each version. The newest is at the top.
+
+## 1.6.1 (2026-12-25)
+
+- Fixed: Align could get stuck on after clicking empty space. It now turns off when fewer than two shapes are selected.
+
+## 1.6.0 (2026-12-25)
+
+- **Copy guide for Claude:** paste it into a new chat and Claude knows every shape and command from the start.
+- Assistants that can run page scripts can call `await window.app3d4me.start()` on any page, and can list, open and create designs.
+
+## 1.5.0 (2026-12-23)
+
+- Möbius strip shape.
+- Ten more fonts for text.
+- The license now allows commercial design work. The app itself still may not be sold.
+- First ready-made Docker image.
+
+## 1.4.0 (2026-12-23)
+
+- Inside fillet: fills the corner between two faces to make a joint stronger.
+
+## 1.3.0 (2026-12-23)
+
+- Fillet and chamfer cutters that fit the edges you click.
+
+## 1.2.1 (2026-12-23)
+
+- The page no longer pauses for long while mushrooms and long text change.
+
+## 1.2.0 (2026-12-23)
+
+- Heavy cuts run in the background, with a progress box and a Cancel button.
+- Open tabs offer a refresh when the server has a newer version.
+- Better touch control, clearer export labels and other fixes from testing.
+
+## 1.1.0 (2026-12-23)
+
+- Organic shapes: Voronoi, Delaunay, honeycomb, French curves and mushroom gills.
+- NPT, BSPT, BSPP and metric threads, male and female.
+
+## 1.0.0 (2026-12-23)
+
+- First numbered version: shapes, holes and groups, STL, OBJ, 3MF and SVG files, printable surface bumps, people and sharing, and text commands for assistants.
