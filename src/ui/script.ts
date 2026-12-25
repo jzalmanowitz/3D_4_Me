@@ -1,7 +1,8 @@
 import { describe, HELP, runCommands } from '../core/commands';
 import { exportNodes } from '../core/io';
 import type { Node, Vec3 } from '../core/types';
-import { errorText, h } from './dom';
+import { errorText, fail, h } from './dom';
+import { copyPrompt, offer } from './assist';
 import type { Store } from './store';
 import type { Viewport } from './viewport';
 import * as work from './work';
@@ -11,7 +12,6 @@ export interface Script {
   help(): typeof HELP; state(): object; run(commands: unknown): Answer; runAsync(commands: unknown): Promise<Answer>;
   view(from?: string): string; screen(point: Vec3): number[]; undo(): object; redo(): object; save(): Promise<object>; check(): object;
 }
-declare global { interface Window { app3d4me?: Script } }
 const VIEWS: Record<string, [number, number, number]> = { front: [0, -1, 0], back: [0, 1, 0], left: [-1, 0, 0], right: [1, 0, 0], top: [0, 0, 1], under: [0, 0, -1], corner: [-0.45, -0.85, 0.6] };
 
 /** The same command set as a page object (for scripts) and as a visible panel (for people, and for assistants that can only read and type). */
@@ -43,13 +43,13 @@ export function scripting(store: Store, view: Viewport, name: () => string, save
       const stl = exportNodes(solids, 'stl'); return { ready: !notes.length, triangles: (stl.length - 84) / 50, notes };
     },
   };
-  window.app3d4me = api;
+  offer(api); const mine = window.app3d4me;
   const input = h('textarea', { rows: 6, spellcheck: 'false', 'aria-label': 'Commands to run, as JSON', placeholder: '{"do":"add","shape":"box","name":"Base","size":[40,30,10]}' }), out = h('pre', { 'aria-label': 'Command result', 'aria-live': 'polite', tabindex: 0 }, 'Results appear here. Press Help for the full list.');
   const show = (v: unknown) => { out.textContent = JSON.stringify(v, null, 1).replace(/\[\s+(-?[\d.]+),\s+(-?[\d.]+)(?:,\s+(-?[\d.]+))?\s+\]/g, (_, a, b, c) => `[${[a, b, c].filter(x => x !== undefined).join(', ')}]`); }, go = async () => { if (!input.value.trim()) return; const a = heavyText(input.value) ? (out.textContent = 'Working…', await api.runAsync(input.value)) : api.run(input.value); show(a); };
   const heavyText = (t: string) => { try { return work.heavy(store.nodes, JSON.parse(t)); } catch { return false; } };
   input.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); go(); } });
   const btn = (t: string, f: () => void, cls = '') => h('button', { onclick: f, class: cls }, t);
-  const panel = h('section', { class: 'commands', 'aria-label': 'Commands' }, h('div', { class: 'cmdhead' }, h('h2', {}, 'Commands'), h('button', { class: 'ghost', 'aria-label': 'Close commands', onclick: () => { panel.hidden = true; } }, '×')), h('p', { class: 'hint' }, 'Build with exact text commands. Assistants such as Claude can type here, or call window.app3d4me.run() from the page.'), input, h('div', { class: 'row' }, btn('Run', go, 'primary'), btn('List objects', async () => { try { await work.settle(store.nodes); show(api.state()); } catch (e) { show({ error: errorText(e) }); } }), btn('Check for printing', async () => { try { await work.settle(store.nodes); show(api.check()); } catch (e) { show({ error: errorText(e) }); } }), btn('Help', () => show(HELP))), out);
+  const panel = h('section', { class: 'commands', 'aria-label': 'Commands' }, h('div', { class: 'cmdhead' }, h('h2', {}, 'Commands'), h('button', { class: 'ghost', 'aria-label': 'Close commands', onclick: () => { panel.hidden = true; } }, '×')), h('p', { class: 'hint' }, 'Build with exact text commands. Assistants such as Claude can type here, or call window.app3d4me.run() from the page.'), input, h('div', { class: 'row' }, btn('Run', go, 'primary'), btn('List objects', async () => { try { await work.settle(store.nodes); show(api.state()); } catch (e) { show({ error: errorText(e) }); } }), btn('Check for printing', async () => { try { await work.settle(store.nodes); show(api.check()); } catch (e) { show({ error: errorText(e) }); } }), btn('Help', () => show(HELP))), btn('Copy guide for Claude', () => { copyPrompt().catch(fail); }), out);
   panel.hidden = true;
-  return { panel, toggle: () => { panel.hidden = !panel.hidden; if (!panel.hidden) input.focus(); }, dispose: () => { if (window.app3d4me === api) delete window.app3d4me; } };
+  return { panel, toggle: () => { panel.hidden = !panel.hidden; if (!panel.hidden) input.focus(); }, dispose: () => { if (window.app3d4me === mine) offer(); } };
 }

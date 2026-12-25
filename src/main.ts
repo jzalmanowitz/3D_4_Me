@@ -2,6 +2,7 @@ import '@fontsource/rubik/latin-400.css'; import '@fontsource/rubik/latin-500.cs
 import { loadEngine } from './load';
 import { api, me } from './ui/api';
 import { errorText, fail, h, toast, versionTag } from './ui/dom';
+import { startAssist } from './ui/assist';
 import { openEditor } from './ui/editor';
 import { openGallery } from './ui/gallery';
 import { openPeople } from './ui/people';
@@ -29,5 +30,5 @@ addEventListener('newversion', () => {
   const go = h('button', { class: 'primary', onclick: async () => { go.disabled = true; try { await close?.(); } catch (e) { fail(e); } close = null; location.reload(); } }, 'Refresh');
   document.body.append(h('div', { class: 'update', role: 'status' }, h('span', {}, 'A new version of 3D_4_Me is ready.'), go));
 }); addEventListener('signedout', () => { if (!document.querySelector('.login')) fail(new Error('You have been signed out. Open a new tab and sign in, then keep working here.')); });
-root.replaceChildren(h('div', { class: 'login' }, h('p', {}, 'Loading…')));
+startAssist(() => { route(); }); root.replaceChildren(h('div', { class: 'login' }, h('p', {}, 'Loading…')));
 loadEngine().then(route, e => { fail(e); root.replaceChildren(h('div', { class: 'login' }, h('p', {}, `3D_4_Me could not start: ${errorText(e)}`))); });

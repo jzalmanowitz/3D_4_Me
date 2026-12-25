@@ -2,6 +2,8 @@
 
 Open a design in the browser the assistant can control, then ask for what you want, for example: *"In the 3D_4_Me tab, make a 60 × 40 mm mounting plate with four 5 mm screw holes. Use the Commands panel."*
 
+**Quickest start:** press **Copy guide for Claude** (on the front pages, in the Commands panel, or under *More*) and paste it into a new chat, then add what you want. Without it, an assistant that can run JavaScript gets the same guide, the open design and its objects from one call: `await window.app3d4me.start()`. That works on every page.
+
 There are two equal ways in. Neither adds anything to the server: commands act on the design open in that tab.
 
 - **Commands panel** (toolbar, or press `K`): type JSON, press **Run**, read the result. Works for assistants that can only click, type and read.
@@ -9,6 +11,9 @@ There are two equal ways in. Neither adds anything to the server: commands act o
 
 | Script call | What it does |
 |---|---|
+| `await start()` | A short guide to everything, where you are, and what is on the canvas. Works on any page |
+| `await person('Name')` | Choose who is designing |
+| `designs()`, `await open('Name')`, `await create('Name')` | List, open or start a design |
 | `help()` | Every command, shape and setting, with examples |
 | `state()` | Objects with exact size, position, rotation and volume |
 | `run(command or list)` | Returns `{ok, results}` or `{ok: false, error}` |

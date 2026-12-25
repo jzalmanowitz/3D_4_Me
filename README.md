@@ -88,6 +88,8 @@ An assistant that can use your browser can build with exact text commands and re
 ]
 ```
 
+For a fast start, press **Copy guide for Claude** and paste it into a new chat. Assistants that can run page scripts can also call `await window.app3d4me.start()` on any page to get the guide and the open design in one go.
+
 See [Using 3D_4_Me with Claude or another browser assistant](docs/ASSISTANTS.md).
 
 ![The Commands panel beside a drilled post mount](docs/commands.png)

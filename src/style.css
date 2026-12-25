@@ -49,3 +49,5 @@ dialog{border:1px solid var(--line);border-radius:14px;padding:20px;background:v
 @media(max-width:760px){.editor{grid-template:auto minmax(0,1fr) 150px 120px/1fr}.editor header{flex-wrap:wrap}.palette,.inspector{border:0;border-top:1px solid var(--line)}.palette{order:2}.inspector{order:3}.shapes{grid-template-columns:repeat(auto-fill,72px)}.swatches{grid-template-columns:repeat(auto-fill,30px)}}
 /* Fingers need bigger targets than a mouse. */
 @media(pointer:coarse){.knob{width:22px;height:22px}.knob.side{width:19px;height:19px}.knob.turn{width:28px;height:28px}.knob::before{inset:50% auto auto 50%;width:44px;height:44px;transform:translate(-50%,-50%)}.knob.lift{border-width:0 13px 22px}.objects .pick,.menu button{min-height:44px}}
+
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.forclaude{display:flex;margin:24px auto 0;font-size:13px}.people .forclaude{margin:0 auto}
