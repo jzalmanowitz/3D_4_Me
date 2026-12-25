@@ -4,7 +4,7 @@ Simple 3D design in your browser, running on your own server. Drag in shapes, tu
 
 ![The editor with a filleted post mount, a Voronoi vase, a mushroom, pipe threads and a knurled knob](docs/editor.png)
 
-**Contents:** [Shapes](#shapes) · [Editing](#editing) · [Fillets and chamfers](#fillets-and-chamfers) · [Surfaces, looks and light](#surfaces-looks-and-light) · [Files](#files) · [People and sharing](#people-and-sharing) · [Claude and other assistants](#claude-and-other-assistants) · [Shortcuts](#shortcuts) · [Run it](#run-it) · [Development](#development) · [License](#license)
+**Contents:** [Shapes](#shapes) · [Editing](#editing) · [Fillets and chamfers](#fillets-and-chamfers) · [Surfaces, looks and light](#surfaces-looks-and-light) · [Files](#files) · [People and sharing](#people-and-sharing) · [Claude and other assistants](#claude-and-other-assistants) · [Shortcuts](#shortcuts) · [Run it](#run-it) · [HTTPS](#https) · [Development](#development) · [License](#license)
 
 ## Shapes
 
@@ -146,9 +146,40 @@ docker compose up -d --build
 | `DATA_DIR` | `./data` (`/data` in Docker) | Where designs are kept |
 | `MAX_DESIGN_MB` | `200` | Largest design that can be saved |
 
-The server speaks plain HTTP. If it can be reached from outside your home network, set a password and put it behind a reverse proxy with HTTPS that sends `X-Forwarded-Proto`.
-
 **Backups:** copy the data folder, or use *More → Download backup of these designs* for one person's work. Designs are ordinary JSON files.
+
+## HTTPS
+
+The app speaks plain HTTP, so some browsers warn about or block STL downloads from it. The files are fine, and you can choose **Keep** in the browser's download list. To stop the warnings, put HTTPS in front of the app. On the computer that runs it, `http://localhost:8340` normally works without a warning.
+
+| Way | What it needs |
+|---|---|
+| [Tailscale](https://tailscale.com/kb/1312/serve) | A Tailscale account, and Tailscale on each device. No domain needed |
+| Your own domain | A domain, and a reverse proxy such as Caddy or Nginx Proxy Manager |
+| Caddy's own certificate | Caddy, and its root certificate installed on each device |
+
+**Tailscale:** turn on HTTPS certificates in its admin console, then run this on the server. It prints an `https://` address that only your own devices can open.
+
+```sh
+tailscale serve --bg 8340
+```
+
+**Your own domain, with Caddy:** a DNS check proves that the domain is yours, so no port has to be open to the internet. Caddy needs the [plugin for your DNS provider](https://caddyserver.com/docs/automatic-https#dns-challenge). Then point the name at your server in your home DNS. Nginx Proxy Manager can do the same from its web page.
+
+```
+3d.example.com {
+	tls {
+		dns <provider> {env.DNS_TOKEN}
+	}
+	reverse_proxy your-server:8340
+}
+```
+
+**Caddy's own certificate:** use `tls internal` in place of the `tls { … }` block, then install Caddy's root certificate on every device.
+
+**With plain nginx:** set `client_max_body_size 200m;`, because its 1 MB default stops larger designs from saving, and pass on `X-Forwarded-Proto`.
+
+If the app can be reached from outside your home network, always set `APP_PASSWORD` as well. Without it, anyone who finds the page can change your designs.
 
 ## Development
 
