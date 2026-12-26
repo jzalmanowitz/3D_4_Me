@@ -11,6 +11,7 @@ HOW TO BUILD
 Run JavaScript in this page. Everything is on window.app3d4me:
   start()                      this guide, plus where you are and what is on the canvas
   await create("Name")         new empty design, opened. await open("Name or id") opens one. designs() lists them
+  await file("Name", {folder: "Drone", tags: ["to print"]})   sort a design. Makes the folder if needed; folder: null takes it out; tags replaces the list
   await runAsync([commands])   build. Returns {ok, results} with real sizes, or {ok: false, error} and nothing is changed
   state()                      every object with exact size, position and volume
   check()                      problems to fix before printing

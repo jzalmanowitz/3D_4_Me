@@ -4,7 +4,7 @@ import * as ops from '../core/ops';
 import { fitCutter, touching } from '../core/edges';
 import { shapeDef, SHAPES, type ShapeDef } from '../core/shapes';
 import { uid, WORLD, type Node, type Vec3 } from '../core/types';
-import { api, ApiError, type Meta } from './api';
+import { api, ApiError, type Meta, place } from './api';
 import { ask, confirmBox, dialog, download, errorText, fail, fileName, h, icon, menu, pickFiles, toast, toggleTheme, versionTag } from './dom';
 import { importFile, MODEL_TYPES, sketchNode } from './files';
 import { fmt, inspector, parseLength } from './panels';
@@ -132,7 +132,7 @@ export async function openEditor(root: HTMLElement, id: string): Promise<() => P
   const palette = h('aside', { class: 'panel palette', 'aria-label': 'Shapes' }, tabs, h('div', { class: 'row' }, h('button', { onclick: () => run('sketch') }, icon('pen'), 'Draw'), h('button', { onclick: () => run('import') }, icon('upload'), 'Import')), grid, partsBox);
   const persp = h('button', { title: 'Perspective or flat view (O)', onclick: () => run('ortho') }, icon('persp'), h('span', {}, 'Perspective')), cam = h('div', { class: 'cam' }, h('button', { title: 'Home view', 'aria-label': 'Home view', onclick: () => run('home') }, icon('home')), h('button', { title: 'Zoom to fit (F)', 'aria-label': 'Zoom to fit', onclick: () => run('fit') }, icon('fit')), persp); view.el.append(cam, versionTag());
   const side = inspector(store, run, n => openSketch(c => { const s = sketchNode(c); store.replace([{ ...n, params: s.params, size: [s.size[0], s.size[1], n.size[2]] }]); }, (n.params.contours as number[][][]) ?? []));
-  root.replaceChildren(h('div', { class: 'editor' }, h('header', {}, h('a', { href: '#/', class: 'back', title: 'All designs', 'aria-label': 'All designs' }, icon('back'), h('img', { src: '/icon.svg', alt: '' })), h('div', { class: 'heading' }, title, status), tools, h('div', { class: 'end' }, more, exp)), palette, view.el, side));
+  root.replaceChildren(h('div', { class: 'editor' }, h('header', {}, h('a', { href: place.list, class: 'back', title: 'All designs', 'aria-label': 'All designs' }, icon('back'), h('img', { src: '/icon.svg', alt: '' })), h('div', { class: 'heading' }, title, status), tools, h('div', { class: 'end' }, more, exp)), palette, view.el, side));
   function bar() {
     // Align needs two shapes. Once fewer are selected it is over, instead of staying lit with nothing to do.
     if (view.mode === 'align' && movable().length < 2) return view.setMode('select');

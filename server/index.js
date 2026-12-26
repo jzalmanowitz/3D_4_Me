@@ -38,6 +38,44 @@ export function createServer({ dataDir, staticDir = path.join(here, '../dist'), 
     if (readPeople().some(p => p.id !== id && p.name.toLowerCase() === name.toLowerCase())) throw new HttpError(409, `There is already someone called ${name}`);
     return { name, color: /^#[0-9a-f]{6}$/.test(b.color) ? b.color : '#2d9cdb', shape: /^[a-z]{1,20}$/.test(b.shape) ? b.shape : 'star' };
   };
+  /* A folder belongs to one person and holds only their designs. Sharing it shares everything in it. */
+  const foldersFile = path.join(dataDir, 'folders.json'), readFolders = () => (fs.existsSync(foldersFile) ? readJSON(foldersFile) : []), saveFolders = l => write(foldersFile, JSON.stringify(l));
+  const folder = (id, owner) => { const f = readFolders().find(x => x.id === id && (owner === undefined || x.owner === owner)); if (!f) throw new HttpError(owner === undefined ? 404 : 400, 'That folder is no longer there'); return f; };
+  const folderName = (v, owner, id) => {
+    const name = String(v ?? '').trim().slice(0, 60); if (!name) throw new HttpError(400, 'Type a name for the folder');
+    if (readFolders().some(f => f.owner === owner && f.id !== id && f.name.toLowerCase() === name.toLowerCase())) throw new HttpError(409, `There is already a folder called ${name}`); return name;
+  };
+  const sharers = (list, owner) => { if (!Array.isArray(list)) throw new HttpError(400, 'Invalid request'); const l = [...new Set(list)].filter(p => p !== owner); l.forEach(person); return l; };
+  const cleanTags = list => {
+    if (!Array.isArray(list)) throw new HttpError(400, 'Invalid request'); const seen = new Map();
+    for (const t of list) { const v = String(t).replace(/[,\s]+/g, ' ').trim().replace(/^#+\s*/, '').slice(0, 30).trim(); if (v && !seen.has(v.toLowerCase())) seen.set(v.toLowerCase(), v); }
+    if (seen.size > 20) throw new HttpError(400, 'A design can have up to 20 tags'); return [...seen.values()];
+  };
+  const folders = {
+    list: owner => readFolders().filter(f => !owner || f.owner === owner || f.shared.includes(owner)).sort((a, b) => a.name.localeCompare(b.name)),
+    add(b) {
+      person(b.owner); const all = readFolders(); if (all.filter(f => f.owner === b.owner).length >= 200) throw new HttpError(400, 'There is no room for more folders');
+      const f = { id: crypto.randomBytes(8).toString('hex'), owner: b.owner, name: folderName(b.name, b.owner), shared: [] }; saveFolders([...all, f]); return f;
+    },
+    edit(id, b) {
+      const f = { ...folder(id) }; if (b.name !== undefined) f.name = folderName(b.name, f.owner, id); if (b.shared !== undefined) f.shared = sharers(b.shared, f.owner);
+      saveFolders(readFolders().map(x => (x.id === id ? f : x))); return f;
+    },
+    remove(id, b) {
+      folder(id); const inside = stores.designs.list().filter(m => m.folder === id);
+      if (inside.some(m => !m.trashed) && b.designs !== 'keep' && b.designs !== 'trash') throw new HttpError(409, 'Choose what happens to the designs in this folder first');
+      for (const m of inside) stores.designs.update(m.id, { folder: null, ...(b.designs === 'trash' && !m.trashed ? { trashed: true } : {}) });
+      saveFolders(readFolders().filter(f => f.id !== id)); return { ok: true };
+    },
+    /** A person is leaving: their folders go with their designs, and nothing stays shared with them. */
+    leave(who, to) {
+      const taken = new Set(readFolders().filter(f => f.owner === to).map(f => f.name.toLowerCase())), from = person(who).name;
+      saveFolders(readFolders().filter(f => to || f.owner !== who).map(f => {
+        const g = { ...f, shared: f.shared.filter(p => p !== who && (f.owner !== who || p !== to)) }; if (f.owner !== who) return g;
+        let name = f.name; for (let i = 1; taken.has(name.toLowerCase()); i++) name = `${f.name} (${from}${i > 1 ? ` ${i}` : ''})`; taken.add(name.toLowerCase()); return { ...g, owner: to, name };
+      }));
+    },
+  };
   const owned = id => Object.values(stores).flatMap(s => s.list(id).filter(m => m.owner === id).map(m => [s, m]));
   const people = {
     list: () => readPeople().map(p => ({ ...p, designs: stores.designs.list(p.id).filter(m => m.owner === p.id && !m.trashed).length })),
@@ -52,7 +90,7 @@ export function createServer({ dataDir, staticDir = path.join(here, '../dist'), 
     remove(id, b) {
       person(id); const things = owned(id);
       if (things.length) { if (!b.moveTo || b.moveTo === id) throw new HttpError(409, 'Choose who gets their designs first'); person(b.moveTo); for (const [s, m] of things) s.give(m.id, b.moveTo); }
-      stores.designs.unshare(id); write(peopleFile, JSON.stringify(readPeople().filter(x => x.id !== id))); return { ok: true };
+      folders.leave(id, things.length ? b.moveTo : undefined); stores.designs.unshare(id); write(peopleFile, JSON.stringify(readPeople().filter(x => x.id !== id))); return { ok: true };
     },
   };
 
@@ -72,18 +110,27 @@ export function createServer({ dataDir, staticDir = path.join(here, '../dist'), 
     const checkDoc = d => { if (d?.format !== '3d4me' || !Array.isArray(d.nodes)) throw new HttpError(400, 'Not a 3D_4_Me design'); };
     return {
       meta, versions,
-      list: owner => fs.readdirSync(root).filter(d => ID.test(d)).flatMap(id => { try { return [meta(id)]; } catch { return []; } }).filter(m => !owner || m.owner === owner || (m.shared?.includes(owner) && !m.trashed)).sort((a, b) => b.updated - a.updated),
+      /** Everything, or what one person can see, with only that person's own tags. */
+      list(owner) {
+        const all = fs.readdirSync(root).filter(d => ID.test(d)).flatMap(id => { try { return [meta(id)]; } catch { return []; } }).sort((a, b) => b.updated - a.updated); if (!owner) return all;
+        const open = new Set(kind === 'designs' ? readFolders().filter(f => f.shared.includes(owner)).map(f => f.id) : []);
+        return all.filter(m => m.owner === owner || (!m.trashed && (m.shared?.includes(owner) || open.has(m.folder)))).map(({ tagsBy, ...m }) => ({ ...m, tags: tagsBy?.[owner] ?? [] }));
+      },
       create(b) {
         checkDoc(b.doc); if (b.owner !== undefined) person(b.owner);
+        const extra = { ...(b.folder ? { folder: folder(b.folder, b.owner ?? '').id } : {}), ...(b.tags && b.owner ? { tagsBy: { [b.owner]: cleanTags(b.tags) } } : {}) };
         const id = crypto.randomBytes(8).toString('hex'), now = Date.now();
         fs.mkdirSync(dir(id)); write(at(id, 'doc.json'), JSON.stringify(b.doc)); thumb(id, b.thumb);
-        return saveMeta({ id, owner: b.owner, name: name(b.name), created: now, updated: now, rev: 1, count: b.doc.nodes.length });
+        return saveMeta({ id, owner: b.owner, name: name(b.name), created: now, updated: now, rev: 1, count: b.doc.nodes.length, ...extra });
       },
       doc: id => { meta(id); return readJSON(at(id, 'doc.json')); },
       update(id, b) {
         const m = meta(id);
         if (b.name !== undefined) m.name = name(b.name);
-        if (b.shared !== undefined) { if (!Array.isArray(b.shared)) throw new HttpError(400, 'Invalid request'); m.shared = [...new Set(b.shared)].filter(p => p !== m.owner); m.shared.forEach(person); }
+        if (b.shared !== undefined) { m.shared = sharers(b.shared, m.owner); }
+        if (b.folder) m.folder = folder(b.folder, m.owner ?? '').id; else if (b.folder === null) delete m.folder;
+        // Tags are personal: each person sorts a shared design their own way.
+        if (b.tags !== undefined) m.tagsBy = { ...m.tagsBy, [person(b.person).id]: cleanTags(b.tags) };
         if (b.trashed !== undefined) { if (b.trashed) m.trashed = Date.now(); else delete m.trashed; }
         if (b.doc) {
           checkDoc(b.doc);
@@ -94,14 +141,14 @@ export function createServer({ dataDir, staticDir = path.join(here, '../dist'), 
         }
         return saveMeta(m);
       },
-      give: (id, owner) => { const m = meta(id); return saveMeta({ ...m, owner, shared: m.shared?.filter(p => p !== owner) }); },
-      unshare(who) { for (const m of this.list(who)) if (m.shared?.includes(who)) saveMeta({ ...m, shared: m.shared.filter(p => p !== who) }); },
+      give: (id, owner) => { const m = meta(id); const old = m.tagsBy?.[m.owner]; return saveMeta({ ...m, owner, shared: m.shared?.filter(p => p !== owner), ...(old && !m.tagsBy[owner]?.length ? { tagsBy: { ...m.tagsBy, [owner]: old } } : {}) }); },
+      unshare(who) { for (const m of this.list()) if (m.shared?.includes(who) || m.tagsBy?.[who]) { const { [who]: _, ...tagsBy } = m.tagsBy ?? {}; saveMeta({ ...m, shared: m.shared?.filter(p => p !== who), tagsBy }); } },
       copy(id, owner) {
         const m = meta(id); if (owner !== undefined) person(owner);
         const nid = crypto.randomBytes(8).toString('hex'), now = Date.now();
         fs.mkdirSync(dir(nid));
         for (const f of ['doc.json', 'thumb.png']) if (fs.existsSync(at(id, f))) fs.copyFileSync(at(id, f), at(nid, f));
-        return saveMeta({ id: nid, owner: owner ?? m.owner, name: owner && owner !== m.owner ? m.name : name(`${m.name} copy`), created: now, updated: now, rev: 1, count: m.count });
+        return saveMeta({ id: nid, owner: owner ?? m.owner, name: owner && owner !== m.owner ? m.name : name(`${m.name} copy`), created: now, updated: now, rev: 1, count: m.count, ...((owner ?? m.owner) === m.owner && m.folder ? { folder: m.folder } : {}), ...(m.tagsBy?.[owner ?? m.owner] ? { tagsBy: { [owner ?? m.owner]: m.tagsBy[owner ?? m.owner] } } : {}) });
       },
       // Designs must go through the trash first; saved parts have no trash.
       remove(id) { const m = meta(id); if (kind === 'designs' && !m.trashed) throw new HttpError(409, 'Move the design to the trash first'); fs.rmSync(dir(id), { recursive: true }); },
@@ -148,6 +195,13 @@ export function createServer({ dataDir, staticDir = path.join(here, '../dist'), 
       if (req.method === 'POST' && !parts[1]) return send(req, res, 201, people.add(await body(req)));
       if (req.method === 'PUT' && parts[1]) return send(req, res, 200, people.edit(parts[1], await body(req)));
       if (req.method === 'DELETE' && parts[1]) return send(req, res, 200, people.remove(parts[1], await body(req)));
+      throw new HttpError(405, 'Not allowed');
+    }
+    if (parts[0] === 'folders') {
+      if (req.method === 'GET' && !parts[1]) return send(req, res, 200, folders.list(url.searchParams.get('owner')));
+      if (req.method === 'POST' && !parts[1]) return send(req, res, 201, folders.add(await body(req)));
+      if (req.method === 'PUT' && parts[1]) return send(req, res, 200, folders.edit(parts[1], await body(req)));
+      if (req.method === 'DELETE' && parts[1]) return send(req, res, 200, folders.remove(parts[1], await body(req)));
       throw new HttpError(405, 'Not allowed');
     }
     const s = Object.hasOwn(stores, parts[0]) ? stores[parts[0]] : null, [, id, sub, v] = parts, m = req.method;

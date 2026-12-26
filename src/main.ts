@@ -18,9 +18,9 @@ async function route() {
   try {
     const s = await api.session(); hasPassword = s.password; if (!s.authed) return login();
     const person = (await api.people()).find(p => p.id === me.id); if (mine !== turn) return; if (!person) { me.set(null); return await openPeople(root, route); }
-    const m = /^#\/d\/([a-f0-9]{16})$/.exec(location.hash);
-    if (!m && !/^#?\/?$/.test(location.hash)) { history.replaceState(null, '', '#/'); toast('That link does not lead to a design. Here are your designs instead.', 'error'); }
-    const c = m ? await openEditor(root, m[1]) : await openGallery(root, hasPassword, person, () => { me.set(null); location.hash = '#/'; route(); }); if (mine !== turn) await c(); else close = c;
+    const m = /^#\/d\/([a-f0-9]{16})$/.exec(location.hash), f = /^#\/f\/([a-f0-9]{16})$/.exec(location.hash);
+    if (!m && !f && !/^#?\/?$/.test(location.hash)) { history.replaceState(null, '', '#/'); toast('That link does not lead to a design. Here are your designs instead.', 'error'); }
+    const c = m ? await openEditor(root, m[1]) : await openGallery(root, hasPassword, person, f?.[1] ?? null, () => { me.set(null); history.replaceState(null, '', '#/'); route(); }); if (mine !== turn) await c(); else close = c;
   } catch (e) { fail(e); root.replaceChildren(h('div', { class: 'login' }, h('h1', {}, 'Something went wrong'), h('p', {}, errorText(e)), h('button', { onclick: () => { location.hash = '#/'; route(); } }, 'Back to designs'))); }
 }
 addEventListener('hashchange', route);

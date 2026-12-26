@@ -6,7 +6,7 @@ import { fail, h, icon, toast } from './dom';
 import type { Script } from './script';
 
 /** What an assistant can do on any page. An open design adds the building commands. */
-export interface Base { guide(): string; start(): Promise<object>; designs(): Promise<object>; open(design: string): Promise<object>; create(name: string): Promise<object>; person(name: string): Promise<object> }
+export interface Base { guide(): string; start(): Promise<object>; designs(): Promise<object>; open(design: string): Promise<object>; create(name: string): Promise<object>; file(design: string, to: { folder?: string | null; tags?: string[] }): Promise<object>; person(name: string): Promise<object> }
 declare global { interface Window { app3d4me?: Base & Partial<Script> } }
 
 const pageNow = () => (window.app3d4me?.run ? 'design' : document.querySelector('.gallery') ? 'list of designs' : document.querySelector('.people') ? 'who is designing' : document.querySelector('form.login') ? 'sign in' : 'loading');
@@ -17,6 +17,10 @@ async function show(id: string) {
   const hash = `#/d/${id}`; if (location.hash !== hash) { const old = window.app3d4me?.run; location.hash = hash; await until(() => { const r = window.app3d4me?.run; return r && r !== old; }, 'The design did not open'); }
   return window.app3d4me!.state!();
 }
+async function find(design: string) {
+  await somebody(); const all = (await api.list('designs')).filter(m => !m.trashed), hit = all.filter(m => m.id === design), l = hit.length ? hit : all.filter(m => same(m.name, design));
+  if (l.length !== 1) throw new Error(l.length ? `${l.length} designs are called "${design}". Use an id: ${l.map(m => m.id).join(', ')}` : `There is no design called "${design}". designs() lists them`); return l[0];
+}
 let choose: (() => void) | null = null;
 const base: Base = {
   guide,
@@ -25,10 +29,13 @@ const base: Base = {
     const people = await api.people(), who = people.find(p => p.id === me.id);
     return { guide: guide(), page, person: who?.name ?? null, ...(who ? {} : { people: people.map(p => p.name) }), ...(a.state ? { canvas: a.state() } : who ? await base.designs() : {}) };
   },
-  async designs() { await somebody(); return { designs: (await api.list('designs')).filter(m => !m.trashed).map(m => ({ name: m.name, id: m.id, objects: m.count, ...(m.owner === me.id ? {} : { shared: true }) })) }; },
-  async open(design) {
-    await somebody(); const all = (await api.list('designs')).filter(m => !m.trashed), hit = all.filter(m => m.id === design), l = hit.length ? hit : all.filter(m => same(m.name, design));
-    if (l.length !== 1) throw new Error(l.length ? `${l.length} designs are called "${design}". Use an id: ${l.map(m => m.id).join(', ')}` : `There is no design called "${design}". designs() lists them`); return show(l[0].id);
+  async designs() { await somebody(); const at = new Map((await api.folders()).map(f => [f.id, f.name])); return { designs: (await api.list('designs')).filter(m => !m.trashed).map(m => ({ name: m.name, id: m.id, objects: m.count, ...(at.has(m.folder ?? '') ? { folder: at.get(m.folder!) } : {}), ...(m.tags?.length ? { tags: m.tags } : {}), ...(m.owner === me.id ? {} : { shared: true }) })) }; },
+  async open(design) { return show((await find(design)).id); },
+  async file(design, to) {
+    const m = await find(design); if (!to || typeof to !== 'object' || (to.folder === undefined && to.tags === undefined)) throw new Error('Say where: file("Name", {folder: "Drone", tags: ["to print"]})');
+    if (to.tags !== undefined && !Array.isArray(to.tags)) throw new Error('tags must be a list, such as ["to print"]');
+    if (to.folder !== undefined) { if (m.owner !== me.id) throw new Error('Only the owner can move a shared design. You can still tag it'); await api.update('designs', m.id, { folder: to.folder === null ? null : (await api.folderNamed(String(to.folder))).id }); }
+    if (to.tags) await api.setTags(m.id, to.tags); const all = (await base.designs()) as { designs: { id: string }[] }; return all.designs.find(x => x.id === m.id)!;
   },
   async create(name) { await somebody(); if (typeof name !== 'string' || !name.trim()) throw new Error('Give the design a name: create("Name")'); return show((await api.create('designs', name.trim(), toDoc([], DEFAULT_SETTINGS))).id); },
   async person(name) {

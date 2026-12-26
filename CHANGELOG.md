@@ -2,6 +2,15 @@
 
 What is new in each version. The newest is at the top.
 
+## 1.7.0 (2026-12-26)
+
+- **Folders** for designs. Drag designs in, or use *Move to folder…*. Share a folder to share everything in it.
+- Deleting a folder asks what to do with its designs: keep them in the main list, or move them to the trash.
+- **Tags** for designs, with one-click filters. Each person has their own tags, even on shared designs.
+- Search on the front page also looks inside folders and at tags.
+- Backups remember folders and tags.
+- Assistants can sort designs with `file()`.
+
 ## 1.6.1 (2026-12-25)
 
 - Fixed: Align could get stuck on after clicking empty space. It now turns off when fewer than two shapes are selected.

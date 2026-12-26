@@ -45,6 +45,25 @@ describe('server', () => {
     await p.call('PUT', `designs/${d}`, { trashed: true }); expect([await sees(a), await sees(b)]).toEqual([1, 0]); await p.call('PUT', `designs/${d}`, { trashed: false }); expect((await p.call('GET', 'people')).data.map((x: { designs: number }) => x.designs)).toEqual([1, 0, 0]);
     await p.call('DELETE', `people/${b}`, {}); expect((await p.call('GET', `designs/${d}`)).data.shared).toEqual([]); await p.call('PUT', `designs/${d}`, { shared: [c] }); await p.call('DELETE', `people/${a}`, { moveTo: c }); expect((await p.call('GET', `designs/${d}`)).data).toMatchObject({ owner: c, shared: [] });
   });
+  it('keeps designs in folders, shares whole folders, and asks before deleting one', async () => {
+    const p = await start(), add = async (name: string) => (await p.call('POST', 'people', { name })).data.id, a = await add('A'), b = await add('B'), f = (await p.call('POST', 'folders', { name: ' Drone ', owner: a })).data; expect(f).toMatchObject({ name: 'Drone', owner: a, shared: [] });
+    const make = async (name: string, more = {}) => (await p.call('POST', 'designs', { name, doc: doc(), owner: a, ...more })).data.id, sees = async (w: string) => (await p.call('GET', `designs?owner=${w}`)).data.map((m: { name: string }) => m.name).sort(), put = (id: string, x: unknown) => p.call('PUT', `designs/${id}`, x);
+    const x = await make('x', { folder: f.id }), y = await make('y'), theirs = (await p.call('POST', 'designs', { name: 'z', doc: doc(), owner: b })).data.id;
+    expect((await p.call('POST', 'folders', { name: 'drone', owner: a })).status).toBe(409); expect((await p.call('POST', 'folders', { name: ' ', owner: a })).status).toBe(400); expect((await p.call('POST', 'folders', { name: 'q' })).status).toBe(400); expect((await put(theirs, { folder: f.id })).status).toBe(400);
+    await p.call('PUT', `folders/${f.id}`, { shared: [b, a] }); expect(await sees(b)).toEqual(['x', 'z']); await put(y, { folder: f.id }); expect(await sees(b)).toEqual(['x', 'y', 'z']); expect((await p.call('GET', `folders?owner=${b}`)).data).toMatchObject([{ id: f.id, shared: [b] }]);
+    expect((await p.call('POST', `designs/${x}/copy`, {})).data.folder).toBe(f.id); expect((await p.call('POST', `designs/${x}/copy`, { owner: b })).data.folder).toBeUndefined();
+    await put(y, { folder: null }); expect(await sees(b)).toEqual(['x', 'x', 'x copy', 'z']); expect((await p.call('DELETE', `folders/${f.id}`, {})).status).toBe(409); await p.call('DELETE', `folders/${f.id}`, { designs: 'keep' });
+    expect(await sees(a)).toEqual(['x', 'x copy', 'y']); expect(await sees(b)).toEqual(['x', 'z']); expect((await p.call('GET', `designs/${x}`)).data).not.toHaveProperty('folder');
+    const g = (await p.call('POST', 'folders', { name: 'Old', owner: a })).data.id; await put(x, { folder: g }); await p.call('DELETE', `folders/${g}`, { designs: 'trash' }); expect((await p.call('GET', `designs/${x}`)).data.trashed).toBeGreaterThan(0); expect((await p.call('GET', `designs/${y}`)).data.trashed).toBeUndefined(); await put(x, { trashed: false }); expect(await sees(a)).toContain('x');
+    expect((await p.call('PUT', `folders/${g}`, { name: 'n' })).status).toBe(404);
+  });
+  it('gives each person their own tags, and hands folders on with the designs', async () => {
+    const p = await start(), add = async (name: string) => (await p.call('POST', 'people', { name })).data.id, a = await add('A'), b = await add('B'), f = (await p.call('POST', 'folders', { name: 'Kit', owner: a })).data.id, g = (await p.call('POST', 'folders', { name: 'kit', owner: b })).data.id;
+    const d = (await p.call('POST', 'designs', { name: 'x', doc: doc(), owner: a, folder: f, tags: ['Drone'] })).data.id, tags = async (w: string) => (await p.call('GET', `designs?owner=${w}`)).data.find((m: { id: string }) => m.id === d)?.tags, set = (person: unknown, t: unknown) => p.call('PUT', `designs/${d}`, { person, tags: t }); await p.call('PUT', `folders/${f}`, { shared: [b] });
+    expect(await tags(b)).toEqual([]); await set(b, [' #to  print ', 'To Print', '', 'a,b']); expect(await tags(b)).toEqual(['to print', 'a b']); expect(await tags(a)).toEqual(['Drone']); expect((await set('nope', ['x'])).status).toBe(400); expect((await set(a, 'x')).status).toBe(400); expect((await set(a, Array.from({ length: 21 }, (_, i) => `t${i}`))).status).toBe(400);
+    expect((await p.call('GET', `designs/${d}`)).data.rev).toBe(1); await set(b, []); await p.call('DELETE', `people/${a}`, { moveTo: b }); expect(await tags(b)).toEqual(['Drone']);
+    expect((await p.call('GET', 'folders')).data).toMatchObject([{ id: g, name: 'kit' }, { id: f, name: 'Kit (A)', owner: b, shared: [] }]); expect((await p.call('GET', `designs/${d}`)).data).toMatchObject({ owner: b, folder: f });
+  });
   it('rejects bad input', async () => {
     expect((await s.call('POST', 'designs', { doc: {} })).status).toBe(400); expect((await s.call('POST', 'designs', { doc: doc(['x'.repeat(6000)]) })).status).toBe(413);
     for (const p of ['designs/..%2f..', 'designs/zz', 'constructor', 'designs/0123456789abcdef']) expect((await s.call('GET', p)).status).toBe(404);

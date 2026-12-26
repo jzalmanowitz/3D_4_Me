@@ -14,6 +14,7 @@ There are two equal ways in. Neither adds anything to the server: commands act o
 | `await start()` | A short guide to everything, where you are, and what is on the canvas. Works on any page |
 | `await person('Name')` | Choose who is designing |
 | `designs()`, `await open('Name')`, `await create('Name')` | List, open or start a design |
+| `await file('Name', {folder: 'Drone', tags: ['to print']})` | Put a design in a folder (made if needed, `null` takes it out) and set your tags on it |
 | `help()` | Every command, shape and setting, with examples |
 | `state()` | Objects with exact size, position, rotation and volume |
 | `run(command or list)` | Returns `{ok, results}` or `{ok: false, error}` |

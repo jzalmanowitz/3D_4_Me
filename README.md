@@ -72,6 +72,12 @@ Designs save themselves as you work. There are earlier versions to go back to, a
 
 Pick your name on the first page to get your own designs, parts and trash. **Share…** lets other people work on the same project, and **Send a copy to…** gives someone a separate one. Take turns on a shared project: changes by others show up within seconds, but it is not live editing by several people at once.
 
+**Folders** keep projects together. Drag a design onto a folder, or use *Move to folder…*. Share a folder and everything in it is shared, including designs you add later. When you delete a folder, you choose whether its designs go back to your main list or to the trash.
+
+**Tags** cut across folders. Click tags on the front page to show only matching designs. Each person has their own tags, even on a shared design.
+
+![Designs, a folder and tags on the front page](docs/folders.png)
+
 People are there to keep things tidy, not private: anyone who can open the page can pick any name.
 
 ![Choosing who is designing](docs/people.png)
