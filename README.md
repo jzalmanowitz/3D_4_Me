@@ -102,6 +102,8 @@ An assistant that can use your browser can build with exact text commands and re
 
 For a fast start, press **Copy guide for Claude** and paste it into a new chat. Assistants that can run page scripts can also call `await window.app3d4me.start()` on any page to get the guide and the open design in one go.
 
+To point at something instead of describing it, [mark it](#marks) and press **Copy for Claude**. In a chat that already has the guide, just say "do my marks".
+
 See [Using 3D_4_Me with Claude or another browser assistant](docs/ASSISTANTS.md).
 
 ![The Commands panel beside a drilled post mount](docs/commands.png)
@@ -118,7 +120,7 @@ See [Using 3D_4_Me with Claude or another browser assistant](docs/ASSISTANTS.md)
 | `Alt`+drag | Drag out a copy | `W` / `R` | Workplane / measure |
 | Arrows | Nudge (`Shift`: ten steps) | `F` / `O` | Zoom to fit / perspective or flat |
 | `Ctrl+↑` `Ctrl+↓` | Raise or lower | `Ctrl+L` / `Ctrl+H` | Lock / hide |
-| `Ctrl+Z` / `Ctrl+Y` | Undo / redo | `K` | Commands |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / redo | `K` / `N` | Commands / mark up |
 
 It does not do circuits, code blocks or simulations.
 
