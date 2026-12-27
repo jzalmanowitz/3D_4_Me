@@ -1,6 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { Matrix4, Vector3 } from 'three';
-import { GeometryError, meshStore, surfaceFrom, wasm, worldSolid, worldSurface } from './engine';
+import { GeometryError, meshStore, surfaceFrom, wasm, worldSolid, worldSurface, type Surface } from './engine';
 import { imageStore } from './texture';
 import { DEFAULT_SETTINGS, type Doc, type MeshData, type Node, type Settings } from './types';
 import { readNotes, type Note } from './notes';
@@ -201,7 +201,7 @@ export function parse3MF(buf: ArrayBuffer): Soup[] {
 export function write3MF(nodes: Node[]): Uint8Array {
   const palette: string[] = [], ci = (c: string) => { let i = palette.indexOf(c); if (i < 0) i = palette.push(c) - 1; return i; };
   const objects = nodes.map((n, i) => {
-    const s = worldSurface(n), own = ci(n.color), l: string[] = [];
+    const s = withoutCrumbs(worldSurface(n)), own = ci(n.color), l: string[] = [];
     l.push(`<object id="${i + 2}" type="model" name="${esc(n.name)}" pid="1" pindex="${own}"><mesh><vertices>`);
     for (let k = 0; k < s.v.length; k += 3) l.push(`<vertex x="${s.v[k]}" y="${s.v[k + 1]}" z="${s.v[k + 2]}"/>`);
     l.push('</vertices><triangles>');
@@ -217,6 +217,31 @@ export function write3MF(nodes: Node[]): Uint8Array {
 }
 
 /* ---------- export ---------- */
+/**
+ * Many cuts that almost line up can leave crumbs: loose slivers too small to print that touch
+ * the part along an edge, which slicers report as non-manifold. Leave them out of the file.
+ */
+export function withoutCrumbs(s: Surface): Surface {
+  const root = new Int32Array(s.v.length / 3).map((_, i) => i), find = (i: number) => { while (root[i] !== i) i = root[i] = root[root[i]]; return i; }, n = s.t.length;
+  for (let i = 0; i < n; i += 3) { const a = find(s.t[i]); root[find(s.t[i + 1])] = a; root[find(s.t[i + 2])] = a; }
+  const vol = new Map<number, number>(), p = (i: number, k: number) => s.v[s.t[i] * 3 + k], o = [0, 1, 2].map(k => s.v[k]); let all = 0;
+  for (let i = 0; i < n; i += 3) {
+    const [a, b, c] = [i, i + 1, i + 2].map(j => [0, 1, 2].map(k => p(j, k) - o[k])), x = (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6, r = find(s.t[i]);
+    vol.set(r, (vol.get(r) ?? 0) + x); all += x;
+  }
+  const crumb = new Set([...vol].filter(([, x]) => Math.abs(x) < 0.001 && Math.abs(x) < all * 1e-5).map(([r]) => r)); if (!crumb.size) return s;
+  const keep: number[] = []; for (let i = 0; i < n; i += 3) if (!crumb.has(find(s.t[i]))) keep.push(i / 3);
+  return { v: s.v, t: new Uint32Array(keep.flatMap(i => [s.t[i * 3], s.t[i * 3 + 1], s.t[i * 3 + 2]])), triColor: s.triColor && keep.map(i => s.triColor![i]) };
+}
+/** Edges in an STL where the faces do not pair up, as when two shapes touch only along a line. */
+export function badEdges(stl: Uint8Array): number {
+  const d = new DataView(stl.buffer, stl.byteOffset, stl.byteLength), n = d.getUint32(80, true), id = new Map<string, number>(), edges = new Map<number, number>();
+  for (let i = 0; i < n; i++) {
+    const t = [0, 1, 2].map(k => { const q = 96 + i * 50 + k * 12, key = `${d.getFloat32(q, true) + 0},${d.getFloat32(q + 4, true) + 0},${d.getFloat32(q + 8, true) + 0}`; let v = id.get(key); if (v === undefined) id.set(key, (v = id.size)); return v; });
+    for (let k = 0; k < 3; k++) { const a = t[k], b = t[(k + 1) % 3], e = Math.min(a, b) * 0x4000000 + Math.max(a, b); edges.set(e, (edges.get(e) ?? 0) + 1); }
+  }
+  let bad = 0; for (const c of edges.values()) if (c !== 2) bad++; return bad;
+}
 export type Format = 'stl' | 'obj' | '3mf' | 'svg';
 /** Loose holes are never exported: they only cut once grouped. */
 export function exportNodes(nodes: Node[], format: Format): Uint8Array {
@@ -231,7 +256,7 @@ export function exportNodes(nodes: Node[], format: Format): Uint8Array {
       const w = b.max[0] - b.min[0], h = b.max[1] - b.min[1], f = (x: number) => +x.toFixed(4);
       return strToU8(`<svg xmlns="http://www.w3.org/2000/svg" width="${f(w)}mm" height="${f(h)}mm" viewBox="0 0 ${f(w)} ${f(h)}"><path fill="none" stroke="#000" stroke-width="0.1" d="${poly.map(p => 'M' + p.map(q => `${f(q[0] - b.min[0])} ${f(b.max[1] - q[1])}`).join('L') + 'Z').join('')}"/></svg>`);
     }
-    const s = surfaceFrom(u);
+    const s = withoutCrumbs(surfaceFrom(u));
     return format === 'stl' ? writeSTL(s) : writeOBJ(s);
   } finally { u.delete(); }
 }

@@ -2,6 +2,11 @@
 
 What is new in each version. The newest is at the top.
 
+## 1.8.1 (2026-12-27)
+
+- Fixed: after many cuts, an export could contain loose crumbs far too small to print. Slicers reported them as non-manifold edges or reversed faces. They are now left out.
+- Exporting an STL, and the print check, now warn when shapes touch only along an edge.
+
 ## 1.8.0 (2026-12-27)
 
 - **Mark up:** press `N`, circle part of a design or click a spot, and type what should change there. Marks are numbered, saved with the design, and stay on their part when it moves.

@@ -1,6 +1,6 @@
 import { describe, HELP, runCommands } from '../core/commands';
 import { describeNote, MAX_NOTE } from '../core/notes';
-import { exportNodes } from '../core/io';
+import { badEdges, exportNodes } from '../core/io';
 import type { Node, Vec3 } from '../core/types';
 import { errorText, fail, h } from './dom';
 import { copyPrompt, offer } from './assist';
@@ -45,7 +45,7 @@ export function scripting(store: Store, view: Viewport, name: () => string, save
       for (const n of store.nodes) if (n.hole) notes.push(`"${n.name}" is a loose hole. Group it with a solid to make it cut`);
       for (const n of solids) { const z = (describe(n).min as number[])[2]; if (z < -0.01) notes.push(`"${n.name}" goes ${-z} mm below the plane`); else if (z > 0.01) notes.push(`"${n.name}" starts ${z} mm above the plane, which is fine if something holds it up`); }
       const { planeW: w, planeD: dd } = store.settings; for (const n of solids) { const { min, max } = describe(n) as { min: number[]; max: number[] }; if (min[0] > w / 2 || max[0] < -w / 2 || min[1] > dd / 2 || max[1] < -dd / 2) notes.push(`"${n.name}" is completely off the workplane`); }
-      const stl = exportNodes(solids, 'stl'); return { ready: !notes.length, triangles: (stl.length - 84) / 50, notes };
+      const stl = exportNodes(solids, 'stl'), bad = badEdges(stl); if (bad) notes.push(`${bad} edge${bad === 1 ? '' : 's'} where shapes touch only along a line. A slicer may call this non-manifold: overlap the shapes a little, or leave a small gap`); return { ready: !notes.length, triangles: (stl.length - 84) / 50, notes };
     },
   };
   offer(api); const mine = window.app3d4me;
