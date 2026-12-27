@@ -112,17 +112,17 @@ export function ungroup(g: Node): Node[] {
         const a = worldSolid(c), k = [...s] as Vec3; if (g.flip) k[0] = -k[0];
         const b = a.scale(k), w = b.transform(nodeMatrix(g).elements as never), surf = surfaceFrom(w);
         a.delete(); b.delete(); w.delete();
-        return meshNode({ v: surf.v, t: surf.t }, c.name, c.color, c.hole);
+        return { ...meshNode({ v: surf.v, t: surf.t }, c.name, c.color, c.hole), was: c.id };
       });
     }
     const size = c.size.map((v, i) => v * (uniform ? s[0] : s[along[i]])) as Vec3;
     if (g.flip) { pos.x = -pos.x; quat = new Quaternion(quat.x, -quat.y, -quat.z, quat.w); flip = !flip; }
     pos = pos.applyQuaternion(Rg).add(V(g.pos));
-    return { ...c, id: uid(), pos: tidy(v3(pos)), quat: q4(Rg.clone().multiply(quat).normalize()), size: tidy(size), flip: flip || undefined };
+    return { ...c, id: uid(), was: c.id, pos: tidy(v3(pos)), quat: q4(Rg.clone().multiply(quat).normalize()), size: tidy(size), flip: flip || undefined };
   });
 }
 
-export const clone = (n: Node): Node => ({ ...n, id: uid() });
+export const clone = (n: Node): Node => ({ ...n, id: uid(), was: undefined });
 /** Apply the change that took `from` to `to` onto `to` again (smart repeat). */
 export function repeat(from: Node[], to: Node[]): Node[] {
   const a = from[0], b = to[0], dq = Q(b.quat).multiply(Q(a.quat).invert()), k = b.size.map((v, i) => v / a.size[i]);

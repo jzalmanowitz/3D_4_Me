@@ -2,6 +2,12 @@
 
 What is new in each version. The newest is at the top.
 
+## 1.8.0 (2026-12-27)
+
+- **Mark up:** press `N`, circle part of a design or click a spot, and type what should change there. Marks are numbered, saved with the design, and stay on their part when it moves.
+- **Claude can read marks:** what you asked, which object and which piece inside a group, and the exact position. It can look from where you drew, and tick a mark off with a note about what it did.
+- **Copy for Claude** in the Marks panel copies the guide and your marks in one go.
+
 ## 1.7.0 (2026-12-26)
 
 - **Folders** for designs. Drag designs in, or use *Move to folder…*. Share a folder to share everything in it.

@@ -4,7 +4,7 @@ Simple 3D design in your browser, running on your own server. Drag in shapes, tu
 
 ![The editor with a filleted post mount, a Voronoi vase, a mushroom, pipe threads and a knurled knob](docs/editor.png)
 
-**Contents:** [Shapes](#shapes) · [Editing](#editing) · [Fillets and chamfers](#fillets-and-chamfers) · [Surfaces, looks and light](#surfaces-looks-and-light) · [Files](#files) · [People and sharing](#people-and-sharing) · [Claude and other assistants](#claude-and-other-assistants) · [Shortcuts](#shortcuts) · [Run it](#run-it) · [HTTPS](#https) · [Development](#development) · [License](#license)
+**Contents:** [Shapes](#shapes) · [Editing](#editing) · [Marks](#marks) · [Fillets and chamfers](#fillets-and-chamfers) · [Surfaces, looks and light](#surfaces-looks-and-light) · [Files](#files) · [People and sharing](#people-and-sharing) · [Claude and other assistants](#claude-and-other-assistants) · [Shortcuts](#shortcuts) · [Run it](#run-it) · [HTTPS](#https) · [Development](#development) · [License](#license)
 
 ## Shapes
 
@@ -34,6 +34,12 @@ Every shape has its own settings, and can be a solid or a hole.
 - **Workplane:** put the plane on any face and build from there
 - **Undo and redo**, lock and hide, millimetres or inches, light or dark, touch screens too
 - **Heavy cuts run in the background**, with a progress box and a Cancel button
+
+## Marks
+
+Press **Mark up** (`N`), draw a loop around part of a design or click a spot, and type what should change. Each mark gets a number and stays on its part when the part moves. Use them as reminders, for someone you share the design with, or for [Claude](#claude-and-other-assistants): it reads what you asked, which piece you circled and where that is in millimetres, and ticks the mark off when it is done. Marks are never exported or printed.
+
+![Two marks on a bracket: a circled hole and a point on a post](docs/marks.png)
 
 ## Fillets and chamfers
 

@@ -1,4 +1,5 @@
 import { describe, HELP, runCommands } from '../core/commands';
+import { describeNote, MAX_NOTE } from '../core/notes';
 import { exportNodes } from '../core/io';
 import type { Node, Vec3 } from '../core/types';
 import { errorText, fail, h } from './dom';
@@ -11,6 +12,7 @@ interface Answer { ok: boolean; results?: unknown[]; error?: string }
 export interface Script {
   help(): typeof HELP; state(): object; run(commands: unknown): Answer; runAsync(commands: unknown): Promise<Answer>;
   view(from?: string): string; screen(point: Vec3): number[]; undo(): object; redo(): object; save(): Promise<object>; check(): object;
+  marks(): object[]; markDone(mark: number, reply?: string): object;
 }
 const VIEWS: Record<string, [number, number, number]> = { front: [0, -1, 0], back: [0, 1, 0], left: [-1, 0, 0], right: [1, 0, 0], top: [0, 0, 1], under: [0, 0, -1], corner: [-0.45, -0.85, 0.6] };
 
@@ -18,7 +20,7 @@ const VIEWS: Record<string, [number, number, number]> = { front: [0, -1, 0], bac
 export function scripting(store: Store, view: Viewport, name: () => string, save: () => Promise<string>): { panel: HTMLElement; toggle: () => void; dispose: () => void } {
   const api: Script = {
     help: () => HELP,
-    state: () => ({ design: name(), units: 'mm', plane: [store.settings.planeW, store.settings.planeD], selected: store.selected.map(n => n.name), objects: store.nodes.map(describe) }),
+    state: () => ({ design: name(), units: 'mm', plane: [store.settings.planeW, store.settings.planeD], selected: store.selected.map(n => n.name), objects: store.nodes.map(describe), ...(store.notes.some(m => !m.done) ? { marks: store.notes.filter(m => !m.done).map(m => describeNote(m, store.nodes)) } : {}) }),
     run(commands) {
       try { const r = runCommands(store.nodes, typeof commands === 'string' ? JSON.parse(commands) : commands, store.selection); if (r.nodes !== store.nodes) store.commit(r.nodes); if (r.selection) store.select(r.selection); return { ok: true, results: r.results }; }
       catch (e) { return { ok: false, error: errorText(e) }; }
@@ -30,10 +32,13 @@ export function scripting(store: Store, view: Viewport, name: () => string, save
         const r = await work.commands(store.nodes, list, store.selection); if (r.nodes.length !== store.nodes.length || r.nodes.some((n, i) => JSON.stringify(n) !== JSON.stringify(store.nodes[i]))) store.commit(r.nodes); if (r.selection) store.select(r.selection); return { ok: true, results: r.results };
       } catch (e) { return { ok: false, error: e instanceof work.Cancelled ? 'Cancelled. Nothing was changed' : errorText(e) }; }
     },
-    view(from = 'corner') { const v = VIEWS[from]; if (!v) return `Views: ${Object.keys(VIEWS).join(', ')}`; view.look(v); view.fit(); return `Showing ${from}`; },
+    view(from = 'corner') { const k = /^mark (\d+)$/i.exec(from), m = k && store.notes.find(x => x.n === +k[1]); if (m) { view.showMark(m); return `Showing mark ${m.n} as the person saw it`; } const v = VIEWS[from]; if (!v) return `Views: ${[...Object.keys(VIEWS), ...store.notes.map(x => `mark ${x.n}`)].join(', ')}`; view.look(v); view.fit(); return `Showing ${from}`; },
     /** Where a point of the design is on the page, for clicking on it. */
     screen(point) { return view.pagePoint(point); },
     undo() { store.undo(); return this.state(); }, redo() { store.redo(); return this.state(); }, async save() { return { status: await save() }; },
+    /** What the person circled or pointed at, and what they want there. Done ones are included. */
+    marks: () => store.notes.map(m => describeNote(m, store.nodes)),
+    markDone(mark, reply = '') { const m = store.notes.find(x => x.n === Number(mark)); if (!m) throw new Error(store.notes.length ? `There is no mark ${mark}. Marks: ${store.notes.map(x => x.n).join(', ')}` : 'There are no marks in this design'); store.setNotes(store.notes.map(x => (x === m ? { ...x, done: true, reply: String(reply).slice(0, MAX_NOTE) || undefined } : x))); return { mark: m.n, done: true, left: store.notes.filter(x => !x.done).length }; },
     /** Things worth fixing before printing. */
     check() {
       const solids = store.nodes.filter((n: Node) => !n.hole && !n.hidden), notes: string[] = []; if (!solids.length) return { ready: false, notes: ['There are no solid objects'] };

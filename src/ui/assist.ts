@@ -60,5 +60,5 @@ export const prompt = () => `I have 3D_4_Me open in my browser at ${location.hre
 
 ${guide()}
 What I would like you to make: `;
-export const copyPrompt = async () => { await copyText(prompt()); toast('Copied. Paste it into a new Claude chat and add what you want.'); };
+export const copyPrompt = async (want = '') => { await copyText(prompt() + want); toast(want ? 'Copied. Paste it into a Claude chat.' : 'Copied. Paste it into a new Claude chat and add what you want.'); };
 export const claudeButton = () => h('button', { class: 'forclaude', title: 'Copy instructions to paste into a new Claude chat', onclick: () => { copyPrompt().catch(fail); } }, icon('copy'), 'Copy guide for Claude');

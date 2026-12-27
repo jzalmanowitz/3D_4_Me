@@ -6,6 +6,7 @@ import { shapeDef, SHAPES, type ShapeDef } from '../core/shapes';
 import { uid, WORLD, type Node, type Vec3 } from '../core/types';
 import { api, ApiError, type Meta, place } from './api';
 import { ask, confirmBox, dialog, download, errorText, fail, fileName, h, icon, menu, pickFiles, toast, toggleTheme, versionTag } from './dom';
+import { marksPanel } from './marks';
 import { importFile, MODEL_TYPES, sketchNode } from './files';
 import { fmt, inspector, parseLength } from './panels';
 import { pictures } from './render';
@@ -23,7 +24,7 @@ const freshIds = (n: Node): Node => ({ ...n, id: uid() });
 
 export async function openEditor(root: HTMLElement, id: string): Promise<() => Promise<void>> {
   const data = await api.get('designs', id); let meta: Meta = data;
-  const store = new Store(), first = fromDoc(data.doc); store.load(first.nodes, first.settings);
+  const store = new Store(), first = fromDoc(data.doc); store.load(first.nodes, first.settings, first.notes);
   const view = new Viewport(store); view.format = mm => fmt(mm, store.settings.units); view.parse = s => parseLength(s, store.settings.units);
 
   /* ---- saving ---- */
@@ -33,7 +34,7 @@ export async function openEditor(root: HTMLElement, id: string): Promise<() => P
   const save = async (keepVersion = false): Promise<void> => {
     clearTimeout(timer); if (saving) { await saving; } if (!dirty || stuck) return; dirty = false; say('Saving…');
     saving = (async () => {
-      try { meta = await api.update('designs', id, { baseRev: meta.rev, doc: toDoc(store.nodes, store.settings), thumb: picture(), keepVersion }); if (!dirty) say('Saved'); }
+      try { meta = await api.update('designs', id, { baseRev: meta.rev, doc: toDoc(store.nodes, store.settings, store.notes), thumb: picture(), keepVersion }); if (!dirty) say('Saved'); }
       catch (e) {
         dirty = true; if (e instanceof ApiError && e.status === 409) { stuck = true; say('Not saved', true); conflict(); } else { say(`Not saved: ${errorText(e)}`, true); timer = window.setTimeout(() => save(), 6000); }
       } finally { saving = null; }
@@ -42,11 +43,11 @@ export async function openEditor(root: HTMLElement, id: string): Promise<() => P
   /** Show changes someone else saved, as long as there is nothing unsaved here to lose. */
   const catchUp = async () => {
     const idle = () => !work.working() && !document.querySelector('.update') && !dirty && !saving && !stuck && !store.dragging && !document.querySelector('dialog[open]') && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? ''); if (document.hidden || !idle()) return;
-    try { const m = await api.meta(id); if (m.rev <= meta.rev || !idle()) return; const d = await api.get('designs', id); if (d.rev <= meta.rev || !idle()) return; const x = fromDoc(d.doc), keep = store.selection; meta = d; store.load(x.nodes, x.settings); store.select(keep.filter(i => x.nodes.some(n => n.id === i))); title.textContent = d.name; toast('Updated with changes from another window'); } catch { /* offline: saving reports it */ }
+    try { const m = await api.meta(id); if (m.rev <= meta.rev || !idle()) return; const d = await api.get('designs', id); if (d.rev <= meta.rev || !idle()) return; const x = fromDoc(d.doc), keep = store.selection; meta = d; store.load(x.nodes, x.settings, x.notes); store.select(keep.filter(i => x.nodes.some(n => n.id === i))); title.textContent = d.name; toast('Updated with changes from another window'); } catch { /* offline: saving reports it */ }
   };
   const poll = window.setInterval(catchUp, 5000); addEventListener('focus', catchUp);
   const conflict = () => dialog('This design changed somewhere else', [h('p', {}, 'Another tab or computer saved a newer version. You can keep your changes as a separate copy, or load the newer version and lose the changes made here.')], [
-    { label: 'Load newer version', danger: true, run: () => { dirty = false; location.reload(); } }, { label: 'Keep mine as a copy', primary: true, run: async () => { const m = await api.create('designs', `${meta.name} (my copy)`, toDoc(store.nodes, store.settings), view.snapshot()); dirty = false; location.hash = `#/d/${m.id}`; } }]);
+    { label: 'Load newer version', danger: true, run: () => { dirty = false; location.reload(); } }, { label: 'Keep mine as a copy', primary: true, run: async () => { const m = await api.create('designs', `${meta.name} (my copy)`, toDoc(store.nodes, store.settings, store.notes), view.snapshot()); dirty = false; location.hash = `#/d/${m.id}`; } }]);
   store.subscribe(changed => { bar(); if (!changed) return; dirty = true; if (stuck) return; say('Unsaved changes'); clearTimeout(timer); timer = window.setTimeout(() => save(), 1500); });
 
   /* ---- actions ---- */
@@ -103,16 +104,16 @@ export async function openEditor(root: HTMLElement, id: string): Promise<() => P
     const v = await api.versions(id); const d = dialog('Earlier versions', [v.length ? h('ul', { class: 'versions' }, ...v.map(t => h('li', {}, new Date(t).toLocaleString(), h('button', { type: 'button', onclick: async () => { try { const x = fromDoc(await api.version(id, t)); store.setSettings(x.settings); store.commit(x.nodes, []); await save(true); d.close(); toast('Restored. Undo brings your latest work back.'); } catch (e) { fail(e); } } }, 'Restore')))) : h('p', {}, 'None yet. A copy is kept about every ten minutes while you work.')], [{ label: 'Close', primary: true }]);
   };
 
-  const script = scripting(store, view, () => meta.name, async () => { await save(); return status.textContent!; }); view.el.append(script.panel); actions.commands = script.toggle;
+  const script = scripting(store, view, () => meta.name, async () => { await save(); return status.textContent!; }); const marks = marksPanel(store, view); view.el.append(script.panel, marks.panel); actions.note = () => view.setMode('note'); actions.commands = script.toggle;
 
   /* ---- layout ---- */
   const btn = (name: string, ic: string, label: string, keys = '') => h('button', { class: 'tool', 'data-act': name, title: keys ? `${label} (${keys})` : label, onclick: () => run(name) }, icon(ic), h('span', {}, label));
   const title = h('button', { class: 'title', title: 'Rename', onclick: async () => { const n = await ask('Rename design', meta.name); if (n) try { meta = { ...(await api.update('designs', id, { name: n })), rev: meta.rev }; title.textContent = meta.name; document.title = `${meta.name} · 3D_4_Me`; } catch (e) { fail(e); } } }, meta.name); document.title = `${meta.name} · 3D_4_Me`;
   const only = (t: string) => (store.selected.length ? `Selection as ${t}` : t);
-  const exp = h('button', { class: 'primary', onclick: () => menu(exp, [{ label: only('STL (3D printing)'), icon: 'download', run: () => exportAs('stl') }, { label: only('3MF (with colours)'), icon: 'download', run: () => exportAs('3mf') }, { label: only('OBJ'), icon: 'download', run: () => exportAs('obj') }, { label: only('SVG of the bottom outline (laser)'), icon: 'download', run: () => exportAs('svg') }, { label: 'Whole design as a 3D_4_Me file', icon: 'download', run: () => download(`${fileName(meta.name)}.3d4me`, JSON.stringify(toDoc(store.nodes, store.settings))) }]) }, icon('download'), 'Export');
+  const exp = h('button', { class: 'primary', onclick: () => menu(exp, [{ label: only('STL (3D printing)'), icon: 'download', run: () => exportAs('stl') }, { label: only('3MF (with colours)'), icon: 'download', run: () => exportAs('3mf') }, { label: only('OBJ'), icon: 'download', run: () => exportAs('obj') }, { label: only('SVG of the bottom outline (laser)'), icon: 'download', run: () => exportAs('svg') }, { label: 'Whole design as a 3D_4_Me file', icon: 'download', run: () => download(`${fileName(meta.name)}.3d4me`, JSON.stringify(toDoc(store.nodes, store.settings, store.notes))) }]) }, icon('download'), 'Export');
   const mir = h('button', { class: 'tool', 'data-act': 'mirror', title: 'Mirror (M)', onclick: () => menu(mir, ['Left to right', 'Front to back', 'Top to bottom'].map((label, i) => ({ label, icon: 'mirror', run: () => mirror(i) }))) }, icon('mirror'), h('span', {}, 'Mirror')); actions.mirror = () => mir.click();
-  const more = h('button', { class: 'tool', title: 'More', 'aria-label': 'More', onclick: () => menu(more, [{ label: 'Share…', icon: 'people', run: () => openShare(id, m => { meta = { ...m, rev: meta.rev }; }) }, { label: 'Earlier versions', icon: 'history', run: history }, { label: 'Show hidden objects', icon: 'eye', run: actions.show }, { label: 'Light or dark', icon: 'moon', run: toggleTheme }, { label: 'Copy guide for Claude', icon: 'copy', run: copyPrompt }, { label: 'Keyboard shortcuts', icon: 'help', run: help }]) }, icon('more'));
-  const tools = h('div', { class: 'tools', role: 'toolbar', 'aria-label': 'Tools' }, btn('undo', 'undo', 'Undo', 'Ctrl+Z'), btn('redo', 'redo', 'Redo', 'Ctrl+Y'), h('hr'), btn('duplicate', 'copy', 'Duplicate', 'Ctrl+D'), btn('delete', 'trash', 'Delete', 'Del'), h('hr'), btn('group', 'group', 'Group', 'Ctrl+G'), btn('ungroup', 'ungroup', 'Ungroup', 'Ctrl+Shift+G'), btn('overlap', 'overlap', 'Overlap'), h('hr'), btn('align', 'align', 'Align', 'L'), mir, btn('drop', 'drop', 'Drop', 'D'), h('hr'), btn('plane', 'plane', 'Workplane', 'W'), btn('measure', 'measure', 'Measure', 'R'), btn('commands', 'prompt', 'Commands', 'K'));
+  const more = h('button', { class: 'tool', title: 'More', 'aria-label': 'More', onclick: () => menu(more, [{ label: 'Share…', icon: 'people', run: () => openShare(id, m => { meta = { ...m, rev: meta.rev }; }) }, { label: 'Earlier versions', icon: 'history', run: history }, { label: 'Show hidden objects', icon: 'eye', run: actions.show }, { label: 'Light or dark', icon: 'moon', run: toggleTheme }, { label: 'Copy guide for Claude', icon: 'copy', run: () => copyPrompt() }, { label: 'Keyboard shortcuts', icon: 'help', run: help }]) }, icon('more'));
+  const tools = h('div', { class: 'tools', role: 'toolbar', 'aria-label': 'Tools' }, btn('undo', 'undo', 'Undo', 'Ctrl+Z'), btn('redo', 'redo', 'Redo', 'Ctrl+Y'), h('hr'), btn('duplicate', 'copy', 'Duplicate', 'Ctrl+D'), btn('delete', 'trash', 'Delete', 'Del'), h('hr'), btn('group', 'group', 'Group', 'Ctrl+G'), btn('ungroup', 'ungroup', 'Ungroup', 'Ctrl+Shift+G'), btn('overlap', 'overlap', 'Overlap'), h('hr'), btn('align', 'align', 'Align', 'L'), mir, btn('drop', 'drop', 'Drop', 'D'), h('hr'), btn('plane', 'plane', 'Workplane', 'W'), btn('measure', 'measure', 'Measure', 'R'), btn('note', 'mark', 'Mark up', 'N'), btn('commands', 'prompt', 'Commands', 'K'));
   const grid = h('div', { class: 'shapes' }), partsBox = h('div', { class: 'shapes' }), tab = (t: string, on: HTMLElement, off: HTMLElement) => h('button', { onclick: (e: Event) => { on.hidden = false; off.hidden = true; tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); if (on === partsBox) showParts(); } }, t), tabs: HTMLElement = h('div', { class: 'seg' }, tab('Shapes', grid, partsBox), tab('My parts', partsBox, grid)); tabs.firstElementChild!.classList.add('on'); partsBox.hidden = true;
   /** Press and release adds a shape in free space; dragging places it. */
   const tile = (label: string, pic: string, place: (at?: Vec3) => unknown, extra?: HTMLElement) => {
@@ -137,11 +138,11 @@ export async function openEditor(root: HTMLElement, id: string): Promise<() => P
     // Align needs two shapes. Once fewer are selected it is over, instead of staying lit with nothing to do.
     if (view.mode === 'align' && movable().length < 2) return view.setMode('select');
     const n = movable().length, g = movable().some(x => x.kind === 'group'), off: Record<string, boolean> = { undo: !store.canUndo, redo: !store.canRedo, duplicate: !n, delete: !n, group: n < 2, overlap: n < 2, ungroup: !g, align: n < 2, mirror: !n, drop: !n }; for (const b of tools.querySelectorAll<HTMLButtonElement>('[data-act]')) { const a = b.dataset.act!; b.disabled = !!off[a] && a !== view.mode; b.classList.toggle('on', a === view.mode); } persp.lastElementChild!.textContent = view.isOrtho ? 'Flat' : 'Perspective'; }
-  view.onMode = () => { bar(); endEdges(); }; view.onEdge = onEdge; bar();
+  view.onMode = () => { bar(); endEdges(); marks.sync(); }; view.onEdge = onEdge; bar();
 
   /* ---- keyboard and drops ---- */
   const nudge = (e: KeyboardEvent) => { const s = movable(); if (!s.length) return false; const k = (store.settings.snap || 0.1) * (e.shiftKey ? 10 : 1), c = e.ctrlKey || e.metaKey, d: Record<string, Vec3> = { ArrowLeft: [-k, 0, 0], ArrowRight: [k, 0, 0], ArrowUp: c ? [0, 0, k] : [0, k, 0], ArrowDown: c ? [0, 0, -k] : [0, -k, 0] }; if (!d[e.key]) return false; store.replace(s.map(n => ops.translateIn(n, store.frame, d[e.key]))); return true; };
-  const CTRL: Record<string, string> = { z: 'undo', y: 'redo', d: 'duplicate', g: 'group', a: 'all', c: 'copy', x: 'cut', v: 'paste', l: 'lock', h: 'hide' }, PLAIN: Record<string, string> = { Delete: 'delete', Backspace: 'delete', Escape: 'none', h: 'hole', s: 'solid', d: 'drop', w: 'plane', r: 'measure', l: 'align', m: 'mirror', f: 'fit', o: 'ortho', k: 'commands', '?': 'help' }; actions.help = () => help();
+  const CTRL: Record<string, string> = { z: 'undo', y: 'redo', d: 'duplicate', g: 'group', a: 'all', c: 'copy', x: 'cut', v: 'paste', l: 'lock', h: 'hide' }, PLAIN: Record<string, string> = { Delete: 'delete', Backspace: 'delete', Escape: 'none', h: 'hole', s: 'solid', d: 'drop', w: 'plane', r: 'measure', l: 'align', m: 'mirror', f: 'fit', o: 'ortho', k: 'commands', n: 'note', '?': 'help' }; actions.help = () => help();
   const onKey = (e: KeyboardEvent) => {
     const t = e.target as HTMLElement; if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || work.working() || document.querySelector('dialog[open]')) return; if (nudge(e)) return e.preventDefault(); const c = e.ctrlKey || e.metaKey, k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (c && k === 's') { e.preventDefault(); save(); return; }
     const a = c ? (k === 'g' && e.shiftKey ? 'ungroup' : k === 'z' && e.shiftKey ? 'redo' : CTRL[k]) : PLAIN[k]; if (a) { e.preventDefault(); run(a); }
@@ -152,6 +153,6 @@ export async function openEditor(root: HTMLElement, id: string): Promise<() => P
 }
 class QuaternionLike { constructor(private q: [number, number, number, number]) {} times(b: [number, number, number, number]): [number, number, number, number] { const [x, y, z, w] = this.q, [a, c, d, e] = b; return [w * a + x * e + y * d - z * c, w * c - x * d + y * e + z * a, w * d + x * c - y * a + z * e, w * e - x * a - y * c - z * d]; } }
 function help() {
-  const k: [string, string][] = [['Left drag', 'Move a shape, or box-select on empty space'], ['Right drag', 'Turn the view'], ['Middle drag', 'Slide the view'], ['Wheel', 'Zoom'], ['Shift + click', 'Add to the selection'], ['Alt + drag', 'Drag out a copy'], ['Arrows', 'Nudge (Shift: ten steps)'], ['Ctrl + ↑ ↓', 'Raise or lower'], ['H / S', 'Hole / solid'], ['Ctrl + G', 'Group (Shift: ungroup)'], ['Ctrl + D', 'Duplicate and repeat'], ['D', 'Drop to the plane'], ['L', 'Align'], ['M', 'Mirror'], ['W', 'Workplane on a face'], ['R', 'Measure'], ['F', 'Zoom to fit'], ['O', 'Perspective or flat'], ['K', 'Commands'], ['Ctrl + L / H', 'Lock / hide'], ['Ctrl + Z / Y', 'Undo / redo']];
+  const k: [string, string][] = [['Left drag', 'Move a shape, or box-select on empty space'], ['Right drag', 'Turn the view'], ['Middle drag', 'Slide the view'], ['Wheel', 'Zoom'], ['Shift + click', 'Add to the selection'], ['Alt + drag', 'Drag out a copy'], ['Arrows', 'Nudge (Shift: ten steps)'], ['Ctrl + ↑ ↓', 'Raise or lower'], ['H / S', 'Hole / solid'], ['Ctrl + G', 'Group (Shift: ungroup)'], ['Ctrl + D', 'Duplicate and repeat'], ['D', 'Drop to the plane'], ['L', 'Align'], ['M', 'Mirror'], ['W', 'Workplane on a face'], ['R', 'Measure'], ['F', 'Zoom to fit'], ['O', 'Perspective or flat'], ['N', 'Mark up what to change'], ['K', 'Commands'], ['Ctrl + L / H', 'Lock / hide'], ['Ctrl + Z / Y', 'Undo / redo']];
   dialog('Shortcuts', [h('dl', { class: 'keys' }, ...k.flatMap(([a, b]) => [h('dt', {}, h('kbd', {}, a)), h('dd', {}, b)]))], [{ label: 'Close', primary: true }]);
 }

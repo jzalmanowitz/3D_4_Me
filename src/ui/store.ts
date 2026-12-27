@@ -1,14 +1,21 @@
+import { follow, type Note } from '../core/notes';
 import { DEFAULT_SETTINGS, WORLD, type Frame, type Node, type Settings } from '../core/types';
 /** Editor state. Node lists are immutable, so history is just a stack of references. */
 export class Store {
-  nodes: Node[] = []; settings: Settings = DEFAULT_SETTINGS; selection: string[] = []; frame: Frame = WORLD;
+  nodes: Node[] = []; notes: Note[] = []; settings: Settings = DEFAULT_SETTINGS; selection: string[] = []; frame: Frame = WORLD;
   private past: Node[][] = []; private future: Node[][] = []; private base: Node[] | null = null; private subs: ((saved: boolean) => void)[] = [];
   subscribe(f: (changed: boolean) => void) { this.subs.push(f); }
-  private emit(changed = false) { for (const f of this.subs) f(changed); }
+  private emit(changed = false) { if (!this.base && this.notes.length) { const n = this.liveNotes; if (n.some((m, i) => m !== this.notes[i])) this.notes = n; } if (!this.base) this.marked = this.nodes; for (const f of this.subs) f(changed); }
   get selected() { const s = new Set(this.selection); return this.nodes.filter(n => s.has(n.id)); }
   /** Something about the shapes on show changed, though the design did not. */
   touch() { this.emit(); }
-  load(nodes: Node[], settings: Settings) { this.nodes = nodes; this.settings = settings; this.past = []; this.future = []; this.selection = []; this.frame = WORLD; this.emit(); }
+  /** The design the marks were last matched to. */
+  private marked: Node[] = [];
+  /** Marks where their objects are right now, also in the middle of a drag. */
+  get liveNotes() { return this.notes.map(m => follow(m, this.nodes, this.marked)); }
+  /** Marks are not part of undo: they are about the design, not in it. */
+  setNotes(notes: Note[]) { this.notes = notes; this.emit(true); }
+  load(nodes: Node[], settings: Settings, notes: Note[] = []) { this.nodes = this.marked = nodes; this.notes = notes; this.settings = settings; this.past = []; this.future = []; this.selection = []; this.frame = WORLD; this.emit(); }
   select(ids: string[]) { this.selection = [...new Set(ids)]; this.emit(); }
   setFrame(f: Frame) { this.frame = f; this.emit(); }
   setSettings(s: Partial<Settings>) { this.settings = { ...this.settings, ...s }; this.emit(true); }

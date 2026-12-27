@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { isReady, isSlow, quickBounds as bounds, quickBoundsOf as boundsOf } from '../core/engine';
 import * as ops from '../core/ops';
+import { piecesAt, type Note } from '../core/notes';
 import { WORLD, type Node, type Vec3 } from '../core/types';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { geometryKey } from '../core/look';
@@ -12,7 +13,7 @@ import { Cancelled, prepare } from './work';
 
 interface Item { mesh: THREE.Mesh; edges: THREE.LineSegments | null; key: string; look: string; size: Vec3 }
 interface Hit { id: string; point: THREE.Vector3; normal: THREE.Vector3 }
-export type Mode = 'select' | 'plane' | 'measure' | 'align' | 'edge';
+export type Mode = 'select' | 'plane' | 'measure' | 'align' | 'edge' | 'note';
 const V = (v: Vec3) => new THREE.Vector3(...v), arr = (v: THREE.Vector3): Vec3 => [v.x, v.y, v.z];
 
 export class Viewport {
@@ -33,7 +34,7 @@ export class Viewport {
   constructor(private store: Store) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true }); this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     const c = this.renderer.domElement; c.tabIndex = 0; c.setAttribute('aria-label', '3D workspace');
-    this.el = h('div', { class: 'viewport' }, c, this.overlay, h('div', { class: 'cube-wrap' }, this.cube));
+    this.el = h('div', { class: 'viewport' }, c, this.ink, this.overlay, this.pins, h('div', { class: 'cube-wrap' }, this.cube));
     this.persp.up.set(0, 0, 1); this.ortho.up.set(0, 0, 1);
     // Registered before OrbitControls so a press on a shape can claim the gesture first.
     c.addEventListener('pointerdown', e => this.down(e)); c.addEventListener('contextmenu', e => e.preventDefault());
@@ -99,6 +100,7 @@ export class Viewport {
   private draw() {
     this.renderer.render(this.scene, this.camera);
     for (const x of this.handles) { const p = this.toScreen(x.at()); if (x.shift) { const c = this.toScreen(x.shift[0]), dx = p.x - c.x, dy = p.y - c.y, l = Math.hypot(dx, dy) || 1; p.x += (dx / l) * x.shift[1]; p.y += (dy / l) * x.shift[1]; } x.el.style.transform = `translate(${p.x}px,${p.y}px) translate(-50%,-50%)`; x.el.style.visibility = p.z > 1 ? 'hidden' : ''; }
+    this.drawMarks();
     const e = new THREE.Matrix4().extractRotation(this.camera.matrixWorldInverse).elements; this.cube.style.transform = `matrix3d(${e[0]},${-e[1]},${e[2]},0,${e[4]},${-e[5]},${e[6]},0,${e[8]},${-e[9]},${e[10]},0,0,0,0,1)`;
   }
   /** Picture for the gallery, without grid lines, handles or selection colours. */
@@ -160,6 +162,7 @@ export class Viewport {
     if (this.busy && e.pointerType === 'touch' && this.touch) { const first = this.touch, back = this.before; this.stopDrag(); this.store.select(back); this.replaying = true; try { this.renderer.domElement.dispatchEvent(new PointerEvent('pointerdown', { pointerId: first.pointerId, pointerType: 'touch', clientX: first.clientX, clientY: first.clientY, button: 0, buttons: 1, isPrimary: true })); } finally { this.replaying = false; } return; }
     this.before = this.store.selection; if (e.button !== 0 || this.busy) return; (e.target as HTMLElement).focus({ preventScroll: true }); const hit = this.pick(e, this.mode === 'edge'), s = this.store;
     if (this.mode === 'edge') { if (hit) this.onEdge(hit.id, arr(hit.point)); return; }
+    if (this.mode === 'note') return this.startMark(e);
     if (this.mode === 'plane') {
       if (!hit) s.setFrame(WORLD); else { const q = new THREE.Quaternion(); const z = new THREE.Vector3(0, 0, 1); if (hit.normal.z < -0.9999) q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI); else q.setFromUnitVectors(z, hit.normal); s.setFrame({ pos: ops.tidy(arr(hit.point)), quat: [q.x, q.y, q.z, q.w] }); }
       return this.setMode('select');
@@ -172,6 +175,44 @@ export class Viewport {
       s.select([...was, ...s.nodes.filter(n => !n.hidden && !n.locked).filter(n => { const b = bounds(n, WORLD), c = this.toScreen(V(b.min).add(V(b.max)).multiplyScalar(0.5)); return c.x >= Math.min(x0, x1) && c.x <= Math.max(x0, x1) && c.y >= Math.min(y0, y1) && c.y <= Math.max(y0, y1); }).map(n => n.id)]);
     });
   }
+  /* ---- marks: loops drawn on the design, with a numbered pin ---- */
+  private ink = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); private pins = h('div', { class: 'overlay pins' }); private marks: { note: Note; line: SVGPathElement; pin: HTMLElement }[] = [];
+  onMark: (m: Omit<Note, 'id' | 'n' | 'text'>) => void = () => {}; onPin: (id: string) => void = () => {};
+  setMarks(notes: Note[]) {
+    if (notes.length === this.marks.length && notes.every((n, i) => n === this.marks[i].note)) return; this.ink.setAttribute('class', 'ink');
+    const old = new Map(this.marks.map(m => [m.note.id, m])); this.marks = notes.map(note => { const o = old.get(note.id); old.delete(note.id); return o ? { ...o, note } : { note, line: document.createElementNS('http://www.w3.org/2000/svg', 'path'), pin: h('button', { class: 'pin', onclick: () => this.onPin(note.id) }) }; });
+    for (const o of old.values()) { o.line.remove(); o.pin.remove(); }
+    for (const { note: n, line, pin } of this.marks) { if (!line.parentNode) this.ink.append(line); if (!pin.parentNode) this.pins.append(pin); pin.textContent = n.done ? '✓' : String(n.n); pin.title = n.text || `Mark ${n.n}`; pin.setAttribute('aria-label', `Mark ${n.n}${n.done ? ', done' : ''}`); pin.classList.toggle('done', !!n.done); line.style.display = n.done ? 'none' : ''; }
+    this.invalidate();
+  }
+  private drawMarks() {
+    for (const { note, line, pin } of this.marks) {
+      const c = this.toScreen(V(note.pos)), p = note.path.map(q => this.toScreen(V(q))), off = c.z > 1 || p.some(q => q.z > 1), top = p.length ? p.reduce((a, b) => (b.y < a.y ? b : a)) : new THREE.Vector3(c.x + 12, c.y - 20, 0), xy = (q: THREE.Vector3) => `${q.x.toFixed(1)} ${q.y.toFixed(1)}`;
+      line.setAttribute('d', off ? '' : p.length ? `M${p.map(xy).join('L')}Z` : `M${xy(c)}m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0`); pin.style.visibility = off ? 'hidden' : ''; pin.style.transform = `translate(${top.x}px,${top.y}px) translate(-50%,-50%)`;
+    }
+  }
+  private startMark(e: PointerEvent) {
+    const r = this.el.getBoundingClientRect(), pts: [number, number][] = [[e.clientX, e.clientY]], line = document.createElementNS('http://www.w3.org/2000/svg', 'path'); this.ink.setAttribute('class', 'ink'); this.ink.append(line);
+    this.drag(e, x => { const l = pts[pts.length - 1]; if (Math.hypot(x.clientX - l[0], x.clientY - l[1]) < 3) return; pts.push([x.clientX, x.clientY]); line.setAttribute('d', `M${pts.map(p => `${p[0] - r.left} ${p[1] - r.top}`).join('L')}`); }, (_, cancelled) => { line.remove(); if (!cancelled) this.makeMark(pts); });
+  }
+  private makeMark(pts: [number, number][]) {
+    const span = (k: number) => Math.max(...pts.map(p => p[k])) - Math.min(...pts.map(p => p[k])), loop = Math.max(span(0), span(1)) > 8, at = (x: number, y: number) => ({ clientX: x, clientY: y }) as MouseEvent; let hits: { hit: Hit; d: number }[] = [];
+    const x0 = Math.min(...pts.map(p => p[0])), y0 = Math.min(...pts.map(p => p[1])), mid: [number, number] = [x0 + span(0) / 2, y0 + span(1) / 2];
+    if (!loop) { const hit = this.pick(at(...pts[0])); if (hit) hits.push({ hit, d: 0 }); }
+    else {
+      const inside = (x: number, y: number) => { let on = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [a, b] = pts[i], [c, d] = pts[j]; if (b > y !== d > y && x < ((c - a) * (y - b)) / (d - b) + a) on = !on; } return on; };
+      const step = Math.max(3, Math.sqrt((span(0) * span(1)) / 140)), grid: [number, number][] = []; for (let x = x0 + step / 2; x < x0 + span(0); x += step) for (let y = y0 + step / 2; y < y0 + span(1); y += step) if (inside(x, y)) grid.push([x, y]); if (!grid.length) grid.push(mid);
+      // From the middle outwards, and never long enough to notice on a very detailed design.
+      const far = (p: [number, number]) => Math.hypot(p[0] - mid[0], p[1] - mid[1]), t0 = performance.now(); grid.sort((a, b) => far(a) - far(b)); const order = [0, 1, 2, 3].flatMap(k => grid.filter((_, i) => i % 4 === k)); for (const p of order) { const hit = this.pick(at(...p)); if (hit) hits.push({ hit, d: far(p) }); if (performance.now() - t0 > 400) break; }
+    }
+    const votes = new Map<string, number>(); for (const { hit } of hits) votes.set(hit.id, (votes.get(hit.id) ?? 0) + 1); const ids = [...votes].sort((a, b) => b[1] - a[1]).map(([id]) => id), main = hits.filter(x => x.hit.id === ids[0]).sort((a, b) => a.d - b.d)[0]?.hit;
+    const pos = main?.point ?? this.onPlane(at(...(loop ? mid : pts[0])), V(this.store.frame.pos)); if (!pos) return; const up = ops.frameAxis(this.store.frame, 2), away = this.camera.getWorldDirection(new THREE.Vector3()), flat = new THREE.Plane().setFromNormalAndCoplanarPoint(away, pos);
+    const every = Math.max(1, Math.ceil(pts.length / 60)), path = loop ? pts.filter((_, i) => i % every === 0).flatMap(p => { const q = this.caster(at(...p)).ray.intersectPlane(flat, new THREE.Vector3()); return q ? [arr(q)] : []; }) : [], few = Math.max(1, Math.ceil(hits.length / 40)), tidy = (v: THREE.Vector3) => arr(v).map(x => Math.round(x * 1000) / 1000) as Vec3;
+    const node = this.store.nodes.find(n => n.id === ids[0]); let pieces: string[] = []; if (node?.children) try { const h2 = hits.filter(x => x.hit.id === node.id), k = Math.max(1, Math.ceil(h2.length / 24)); pieces = piecesAt(node, h2.filter((_, i) => i % k === 0).map(x => arr(x.hit.point))); } catch { /* the object's name is enough */ }
+    this.onMark({ pos: tidy(pos), normal: arr(main?.normal ?? up), from: arr(this.camera.position.clone().sub(pos)), path, spots: hits.filter((_, i) => i % few === 0).map(x => tidy(x.hit.point)), ids: [...new Set([...ids.slice(0, 1), ...pieces, ...ids])] });
+  }
+  /** Look at a mark from where it was drawn. */
+  showMark(m: Note) { this.controls.target.set(...m.pos); this.camera.position.set(...m.pos).add(V(m.from)); this.zoom1(); }
   private nearCorner(hit: Hit, e: PointerEvent) {
     const o = this.items.get(hit.id)!.mesh, p = o.geometry.attributes.position as THREE.BufferAttribute, r = this.el.getBoundingClientRect(), m = new THREE.Vector2(e.clientX - r.left, e.clientY - r.top); let best = hit.point, d = 12; const v = new THREE.Vector3();
     if (p.count < 200000) for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld); if (v.distanceTo(hit.point) > hit.point.distanceTo(this.camera.position) * 0.05) continue; const q = this.toScreen(v), l = Math.hypot(q.x - m.x, q.y - m.y); if (l < d) { d = l; best = v.clone(); } }
@@ -201,7 +242,7 @@ export class Viewport {
     if (this.busy) return; this.handleKey = key; this.handles = []; this.overlay.replaceChildren();
     const add = (el: HTMLElement, at: () => THREE.Vector3, shift?: [THREE.Vector3, number]) => { this.overlay.append(el); this.handles.push({ el, at, shift }); };
     if (this.rulePts.length) { this.rulePts.forEach(p => add(h('i', { class: 'dot' }), () => p)); if (this.rulePts.length > 1) { const [a, b] = this.rulePts, m = a.clone().add(b).multiplyScalar(0.5), d = b.clone().sub(a); add(h('div', { class: 'measure' }, h('b', {}, this.format(d.length())), ` X ${this.format(Math.abs(d.x))}  Y ${this.format(Math.abs(d.y))}  Z ${this.format(Math.abs(d.z))}`), () => m); } }
-    if (this.mode === 'measure' || this.mode === 'plane' || this.mode === 'edge' || !free) return;
+    if (this.mode === 'measure' || this.mode === 'plane' || this.mode === 'note' || this.mode === 'edge' || !free) return;
     const fb = () => boundsOf(s.selected, f), at = (p: Vec3) => V(ops.fromFrame(f, p));
     if (this.mode === 'align') {
       if (sel.length < 2) return; const names = [['left', 'centre', 'right'], ['front', 'centre', 'back'], ['bottom', 'middle', 'top']];

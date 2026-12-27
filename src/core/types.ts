@@ -25,6 +25,8 @@ export interface Node {
   texture?: Texture;
   /** How it looks on screen. Never affects exports. */
   finish?: string;
+  /** The id this had inside a group it was taken out of, so marks can find it again. */
+  was?: string;
   // kind === 'mesh'
   mesh?: string;
   // kind === 'group'
@@ -40,7 +42,7 @@ export interface MeshData { v: Float32Array; t: Uint32Array }
 /** A workplane: origin plus orientation. Local Z is "up" from the plane. */
 export interface Frame { pos: Vec3; quat: Quat }
 export interface Settings { snap: number; planeW: number; planeD: number; units: 'mm' | 'in'; light?: string }
-export interface Doc { format: '3d4me'; version: 1; settings: Settings; nodes: Node[]; meshes: Record<string, { v: string; t: string }>; images?: Record<string, { w: number; h: number; px: string }> }
+export interface Doc { format: '3d4me'; version: 1; settings: Settings; nodes: Node[]; /** Marks people drew, see notes.ts. */ notes?: unknown[]; meshes: Record<string, { v: string; t: string }>; images?: Record<string, { w: number; h: number; px: string }> }
 
 export const DEFAULT_SETTINGS: Settings = { snap: 1, planeW: 200, planeD: 200, units: 'mm' };
 export const FINISHES = ['Plastic', 'Matte', 'Glossy', 'Metal', 'Glass'], LIGHTS = ['Soft', 'Sun', 'Studio'];

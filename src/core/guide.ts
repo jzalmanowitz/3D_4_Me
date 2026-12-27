@@ -17,6 +17,9 @@ Run JavaScript in this page. Everything is on window.app3d4me:
   check()                      problems to fix before printing
   view("corner")               turn and fit the camera before a screenshot: front, back, left, right, top, under, corner
   undo(), redo(), await save()
+MARKS: the person can circle or point at something and say what to change. Open marks are in state().marks: "at" and "circled" are mm, "pieces" are the parts of a group under the mark. "This", "here" or "mark 2" means a mark.
+  view("mark 2")               look from where they drew it, then take a screenshot
+  markDone(2, "what you did")  tick it off, after checking the result
 On the "Who's designing?" page, first ask which person to use, then: await person("Name").
 If you cannot run JavaScript, press K in a design for the Commands panel, type the same JSON and press Run.
 There is no need to work the geometry out in another tool first: build it here, then use state(), measure and a screenshot to check it.
