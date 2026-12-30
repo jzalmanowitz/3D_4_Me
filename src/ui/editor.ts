@@ -108,7 +108,7 @@ export async function openEditor(root: HTMLElement, id: string): Promise<() => P
     const v = await api.versions(id); const d = dialog('Earlier versions', [v.length ? h('ul', { class: 'versions' }, ...v.map(t => h('li', {}, new Date(t).toLocaleString(), h('button', { type: 'button', onclick: async () => { try { const x = fromDoc(await api.version(id, t)); store.setSettings(x.settings); store.commit(x.nodes, []); await save(true); d.close(); toast('Restored. Undo brings your latest work back.'); } catch (e) { fail(e); } } }, 'Restore')))) : h('p', {}, 'None yet. A copy is kept about every ten minutes while you work.')], [{ label: 'Close', primary: true }]);
   };
 
-  const script = scripting(store, view, () => meta.name, async () => { await save(); return status.textContent!; }); const marks = marksPanel(store, view); view.el.append(script.panel, marks.panel); actions.note = () => view.setMode('note'); actions.commands = script.toggle;
+  const script = scripting(store, view, () => meta.name, async () => { await save(); return status.textContent!; }); const marks = marksPanel(store, view); view.el.append(script.panel, marks.panel); view.covered = () => (marks.panel.hidden ? 0 : marks.panel.offsetWidth + 12); actions.note = () => view.setMode('note'); actions.commands = script.toggle;
 
   /* ---- layout ---- */
   const btn = (name: string, ic: string, label: string, keys = '') => h('button', { class: 'tool', 'data-act': name, title: keys ? `${label} (${keys})` : label, onclick: () => run(name) }, icon(ic), h('span', {}, label));

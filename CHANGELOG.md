@@ -2,6 +2,11 @@
 
 What is new in each version. The newest is at the top.
 
+## 1.9.1 (2026-12-30)
+
+- **Learn folder** on the front page, with four ready-made designs to take apart: a car, a house, a suspension bridge and the face of the Moon. Opening one makes your own copy, with numbered tips that explain how each part was made.
+- The Moon uses real heights measured by NASA's Lunar Reconnaissance Orbiter.
+
 ## 1.9.0 (2026-12-30)
 
 - **Open in slicer:** one button sends the design, or just the selection, to Bambu Studio or OrcaSlicer on your computer. You check it, slice it and print from there.

@@ -18,9 +18,11 @@ const VIEWS: Record<string, [number, number, number]> = { front: [0, -1, 0], bac
 
 /** The same command set as a page object (for scripts) and as a visible panel (for people, and for assistants that can only read and type). */
 export function scripting(store: Store, view: Viewport, name: () => string, save: () => Promise<string>): { panel: HTMLElement; toggle: () => void; dispose: () => void } {
+  /** Marks are wishes. Tips in ready-made designs only explain, so assistants are not asked to act on them. */
+  const asked = () => store.notes.filter(m => !m.tip);
   const api: Script = {
     help: () => HELP,
-    state: () => ({ design: name(), units: 'mm', plane: [store.settings.planeW, store.settings.planeD], selected: store.selected.map(n => n.name), objects: store.nodes.map(describe), ...(store.notes.some(m => !m.done) ? { marks: store.notes.filter(m => !m.done).map(m => describeNote(m, store.nodes)) } : {}) }),
+    state: () => ({ design: name(), units: 'mm', plane: [store.settings.planeW, store.settings.planeD], selected: store.selected.map(n => n.name), objects: store.nodes.map(describe), ...(asked().some(m => !m.done) ? { marks: asked().filter(m => !m.done).map(m => describeNote(m, store.nodes)) } : {}) }),
     run(commands) {
       try { const r = runCommands(store.nodes, typeof commands === 'string' ? JSON.parse(commands) : commands, store.selection); if (r.nodes !== store.nodes) store.commit(r.nodes); if (r.selection) store.select(r.selection); return { ok: true, results: r.results }; }
       catch (e) { return { ok: false, error: errorText(e) }; }
@@ -37,8 +39,8 @@ export function scripting(store: Store, view: Viewport, name: () => string, save
     screen(point) { return view.pagePoint(point); },
     undo() { store.undo(); return this.state(); }, redo() { store.redo(); return this.state(); }, async save() { return { status: await save() }; },
     /** What the person circled or pointed at, and what they want there. Done ones are included. */
-    marks: () => store.notes.map(m => describeNote(m, store.nodes)),
-    markDone(mark, reply = '') { const m = store.notes.find(x => x.n === Number(mark)); if (!m) throw new Error(store.notes.length ? `There is no mark ${mark}. Marks: ${store.notes.map(x => x.n).join(', ')}` : 'There are no marks in this design'); store.setNotes(store.notes.map(x => (x === m ? { ...x, done: true, reply: String(reply).slice(0, MAX_NOTE) || undefined } : x))); return { mark: m.n, done: true, left: store.notes.filter(x => !x.done).length }; },
+    marks: () => asked().map(m => describeNote(m, store.nodes)),
+    markDone(mark, reply = '') { const m = asked().find(x => x.n === Number(mark)); if (!m) throw new Error(asked().length ? `There is no mark ${mark}. Marks: ${asked().map(x => x.n).join(', ')}` : 'There are no marks in this design'); store.setNotes(store.notes.map(x => (x === m ? { ...x, done: true, reply: String(reply).slice(0, MAX_NOTE) || undefined } : x))); return { mark: m.n, done: true, left: asked().filter(x => !x.done).length }; },
     /** Things worth fixing before printing. */
     check() {
       const solids = store.nodes.filter((n: Node) => !n.hole && !n.hidden), notes: string[] = []; if (!solids.length) return { ready: false, notes: ['There are no solid objects'] };

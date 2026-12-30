@@ -19,6 +19,8 @@ export interface Note {
   /** Everything the mark touches, most first: objects, and the pieces inside groups. */
   ids: string[]; anchor?: string; ref?: Pose;
   done?: boolean; reply?: string;
+  /** An explanation in a ready-made design, not a wish. */
+  tip?: boolean;
 }
 export const MAX_NOTES = 50, MAX_NOTE = 500;
 const V = (v: Vec3) => new Vector3(...v), arr = (v: Vector3): Vec3 => [v.x, v.y, v.z], r2 = (v: number) => Math.round(v * 100) / 100 || 0;
@@ -82,6 +84,6 @@ export function readNotes(list: unknown): Note[] {
   if (!Array.isArray(list)) return []; const vec = (v: unknown): v is Vec3 => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite), many = (v: unknown) => Array.isArray(v) && v.length <= 200 && v.every(vec);
   return list.filter(m => m && typeof m.id === 'string' && Number.isInteger(m.n) && vec(m.pos) && vec(m.normal) && vec(m.from) && many(m.path) && many(m.spots) && Array.isArray(m.ids)).slice(0, MAX_NOTES).map(m => {
     const r = m.ref, ok = r && vec(r.pos) && vec(r.size) && Array.isArray(r.quat) && r.quat.length === 4 && r.quat.every(Number.isFinite);
-    return { id: m.id, n: m.n, text: String(m.text ?? '').slice(0, MAX_NOTE), pos: m.pos, normal: m.normal, from: m.from, path: m.path, spots: m.spots, ids: m.ids.map(String), ...(ok && typeof m.anchor === 'string' ? { anchor: m.anchor, ref: r } : {}), ...(m.done ? { done: true } : {}), ...(m.reply ? { reply: String(m.reply).slice(0, MAX_NOTE) } : {}) };
+    return { id: m.id, n: m.n, text: String(m.text ?? '').slice(0, MAX_NOTE), pos: m.pos, normal: m.normal, from: m.from, path: m.path, spots: m.spots, ids: m.ids.map(String), ...(ok && typeof m.anchor === 'string' ? { anchor: m.anchor, ref: r } : {}), ...(m.tip ? { tip: true } : {}), ...(m.done ? { done: true } : {}), ...(m.reply ? { reply: String(m.reply).slice(0, MAX_NOTE) } : {}) };
   });
 }

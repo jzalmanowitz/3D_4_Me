@@ -118,10 +118,15 @@ export class Viewport {
   look(dir: Vec3) { const t = this.controls.target, d = this.camera.position.distanceTo(t), v = V(dir); if (Math.abs(v.z) > 0.99 && !v.x && !v.y) v.y = -0.0001 * Math.sign(v.z || 1); this.camera.position.copy(t).addScaledVector(v.normalize(), d); this.controls.update(); this.invalidate(); }
   home() { this.controls.target.set(0, 0, 8); this.camera.position.set(-75, -150, 115); this.zoom1(); }
   private zoom1() { this.ortho.zoom = 1; this.fitOrtho(); this.controls.update(); this.invalidate(); }
+  /** How many pixels on the left a panel covers, so fitting can use the space beside it. */
+  covered = () => 0;
   fit() {
     const ns = this.store.selected.length ? this.store.selected : this.store.nodes.filter(n => !n.hidden); if (!ns.length) return this.home();
     const b = boundsOf(ns, WORLD), c = V(b.min).add(V(b.max)).multiplyScalar(0.5), r = Math.max(V(b.max).sub(V(b.min)).length() / 2, 4), dir = this.camera.position.clone().sub(this.controls.target).normalize();
-    this.controls.target.copy(c); this.camera.position.copy(c).addScaledVector(dir, (r * 1.35) / Math.sin((this.persp.fov * Math.PI) / 360) / Math.min(1, this.persp.aspect)); this.zoom1();
+    const { clientWidth: w, clientHeight: tall } = this.el, side = w > 2 * this.covered() ? this.covered() : 0, half = (this.persp.fov * Math.PI) / 360, far = (r * 1.35) / Math.sin(half) / Math.min(1, (w - side) / tall);
+    // Look a little to the left of the middle, so the design lands in the middle of the free space.
+    c.addScaledVector(new THREE.Vector3(0, 0, 1).cross(dir).normalize(), (-side * far * Math.tan(half)) / tall || 0);
+    this.controls.target.copy(c); this.camera.position.copy(c).addScaledVector(dir, far); this.zoom1();
   }
   get isOrtho() { return this.camera === this.ortho; }
   toggleOrtho() { const to = this.isOrtho ? this.persp : this.ortho; to.position.copy(this.camera.position); to.quaternion.copy(this.camera.quaternion); this.camera = to; this.controls.object = to; this.zoom1(); }
@@ -182,7 +187,7 @@ export class Viewport {
     if (notes.length === this.marks.length && notes.every((n, i) => n === this.marks[i].note)) return; this.ink.setAttribute('class', 'ink');
     const old = new Map(this.marks.map(m => [m.note.id, m])); this.marks = notes.map(note => { const o = old.get(note.id); old.delete(note.id); return o ? { ...o, note } : { note, line: document.createElementNS('http://www.w3.org/2000/svg', 'path'), pin: h('button', { class: 'pin', onclick: () => this.onPin(note.id) }) }; });
     for (const o of old.values()) { o.line.remove(); o.pin.remove(); }
-    for (const { note: n, line, pin } of this.marks) { if (!line.parentNode) this.ink.append(line); if (!pin.parentNode) this.pins.append(pin); pin.textContent = n.done ? '✓' : String(n.n); pin.title = n.text || `Mark ${n.n}`; pin.setAttribute('aria-label', `Mark ${n.n}${n.done ? ', done' : ''}`); pin.classList.toggle('done', !!n.done); line.style.display = n.done ? 'none' : ''; }
+    for (const { note: n, line, pin } of this.marks) { if (!line.parentNode) this.ink.append(line); if (!pin.parentNode) this.pins.append(pin); pin.textContent = n.done ? '✓' : String(n.n); pin.title = n.text || `Mark ${n.n}`; pin.setAttribute('aria-label', `${n.tip ? 'Tip' : 'Mark'} ${n.n}${n.done ? ', done' : ''}`); pin.classList.toggle('howto', !!n.tip); line.classList.toggle('howto', !!n.tip); pin.classList.toggle('done', !!n.done); line.style.display = n.done ? 'none' : ''; }
     this.invalidate();
   }
   private drawMarks() {

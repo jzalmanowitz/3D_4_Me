@@ -26,6 +26,12 @@ Every shape has its own settings, and can be a solid or a hole.
 
 ![Male and female NPT, BSPT, BSPP and metric threads](docs/threads.png)
 
+## Learn by taking things apart
+
+New to this? Open the **Learn** folder on the front page. It has four finished designs: a car, a house, a suspension bridge and the face of the Moon. Opening one makes your own copy, with numbered tips on the parts. Click a part, press **Ungroup**, and see the simple shapes it is made of.
+
+![A house made of simple shapes, with numbered tips that explain each part](docs/learn.png)
+
 ## Editing
 
 - **Move, resize and turn** with handles, or type exact values. Sizes accept `25.4`, `1in` and `20+2.5`
@@ -215,7 +221,7 @@ npm run build && npm i --no-save playwright && npm run e2e build   # browser tes
 
 ## Credits
 
-Built on [Manifold](https://github.com/elalish/manifold), [three.js](https://threejs.org), [opentype.js](https://opentype.js.org) and [fflate](https://github.com/101arrowz/fflate), with fonts under the Open Font License. Licences are in [licenses.txt](public/licenses.txt). 3D_4_Me is an independent project, not connected to any other 3D design product.
+Built on [Manifold](https://github.com/elalish/manifold), [three.js](https://threejs.org), [opentype.js](https://opentype.js.org) and [fflate](https://github.com/101arrowz/fflate), with fonts under the Open Font License. The Moon lesson uses height data from NASA's [CGI Moon Kit](https://svs.gsfc.nasa.gov/4720), by NASA's Scientific Visualization Studio; NASA does not endorse this project. Licences are in [licenses.txt](public/licenses.txt). 3D_4_Me is an independent project, not connected to any other 3D design product.
 
 ## License
 
