@@ -2,6 +2,13 @@
 
 What is new in each version. The newest is at the top.
 
+## 1.9.0 (2026-12-30)
+
+- **Open in slicer:** one button sends the design, or just the selection, to Bambu Studio or OrcaSlicer on your computer. You check it, slice it and print from there.
+- **Open design files:** a whole design now exports as `<name>.3d4me.json`, plain JSON that is laid out to be read. The format is described in `docs/FORMAT.md`, and anyone may use it. Backups use it too.
+- Older `.3d4me` files and backups still open.
+- A new test moves a grouped design to a fresh server, ungroups it, resizes one shape and groups it again.
+
 ## 1.8.1 (2026-12-27)
 
 - Fixed: after many cuts, an export could contain loose crumbs far too small to print. Slicers reported them as non-manifold edges or reversed faces. They are now left out.

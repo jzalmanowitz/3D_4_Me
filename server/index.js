@@ -158,13 +158,29 @@ export function createServer({ dataDir, staticDir = path.join(here, '../dist'), 
   }
   const stores = { designs: store('designs'), parts: store('parts') };
 
-  const body = req => new Promise((ok, no) => {
+  const bytes = req => new Promise((ok, no) => {
     const parts = []; let n = 0;
     if (+(req.headers['content-length'] ?? 0) > maxBody) { req.resume(); return no(new HttpError(413, 'The design is too large to save')); }
     req.on('data', c => { n += c.length; if (n > maxBody) { no(new HttpError(413, 'The design is too large to save')); req.destroy(); } else parts.push(c); });
-    req.on('end', () => { try { ok(n ? JSON.parse(Buffer.concat(parts)) : {}); } catch { no(new HttpError(400, 'Invalid request')); } });
+    req.on('end', () => ok(Buffer.concat(parts)));
     req.on('error', no);
   });
+  const body = async req => { const b = await bytes(req); try { return b.length ? JSON.parse(b) : {}; } catch { throw new HttpError(400, 'Invalid request'); } };
+
+  /**
+   * Models waiting for a slicer to fetch them, in memory only. The slicer is a separate program
+   * without the browser's sign-in, so the long random link is the key, and it stops working soon.
+   */
+  const waiting = new Map(), WAIT = 10 * 60e3;
+  const handoff = {
+    tidy() { let size = 0; for (const [k, f] of [...waiting].reverse()) { size += f.data.length; if (f.until < Date.now() || size > maxBody) waiting.delete(k); } },
+    put(data, name) {
+      if (data.length < 4 || data.readUInt32LE(0) !== 0x04034b50) throw new HttpError(400, 'Not a 3MF file');
+      const key = crypto.randomBytes(24).toString('hex'); waiting.set(key, { data, until: Date.now() + WAIT }); this.tidy(); setTimeout(() => this.tidy(), WAIT + 1000).unref();
+      return { path: `/api/handoff/${key}/${String(name ?? '').replace(/[^A-Za-z0-9-]/g, '') || 'design'}.3mf` };
+    },
+    get(key) { this.tidy(); const f = waiting.get(key); if (!f) throw new HttpError(404, 'This link has run out. Press Open in slicer again'); return f.data; },
+  };
   const send = (req, res, status, data, headers = {}) => {
     let buf = Buffer.from(JSON.stringify(data)); const h = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers };
     if (buf.length > 2048 && /\bgzip\b/.test(req.headers['accept-encoding'] ?? '')) { buf = zlib.gzipSync(buf, { level: 4 }); h['Content-Encoding'] = 'gzip'; }
@@ -189,7 +205,12 @@ export function createServer({ dataDir, staticDir = path.join(here, '../dist'), 
       return send(req, res, 200, { ok: true }, { 'Set-Cookie': `s3d=${exp}.${sign(exp)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${90 * 86400}${secure}` });
     }
     if (parts[0] === 'logout' && write) return send(req, res, 200, { ok: true }, { 'Set-Cookie': `s3d=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure}` });
+    if (parts[0] === 'handoff' && parts[1] && !write) {
+      const f = handoff.get(parts[1]); res.writeHead(200, { 'Content-Type': 'model/3mf', 'Content-Length': f.length, 'Cache-Control': 'no-store', 'Content-Disposition': 'attachment' });
+      return res.end(req.method === 'HEAD' ? undefined : f);
+    }
     if (!authed(req)) throw new HttpError(401, 'Sign in first');
+    if (parts[0] === 'handoff' && !parts[1] && req.method === 'POST') return send(req, res, 201, handoff.put(await bytes(req), url.searchParams.get('name')));
     if (parts[0] === 'people') {
       if (req.method === 'GET' && !parts[1]) return send(req, res, 200, people.list());
       if (req.method === 'POST' && !parts[1]) return send(req, res, 201, people.add(await body(req)));

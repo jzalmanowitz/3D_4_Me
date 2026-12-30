@@ -10,7 +10,7 @@ declare const __APP_VERSION__: string;
 export class ApiError extends Error { constructor(public status: number, msg: string) { super(msg); } }
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   let r: Response;
-  try { r = await fetch(`/api/${path}`, { method, headers: { 'X-3D4Me': '1', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }); }
+  try { r = await fetch(`/api/${path}`, { method, headers: { 'X-3D4Me': '1', ...(body ? { 'Content-Type': body instanceof Uint8Array ? 'application/octet-stream' : 'application/json' } : {}) }, body: body instanceof Uint8Array ? (body as BodyInit) : body ? JSON.stringify(body) : undefined }); }
   catch { throw new ApiError(0, 'The server cannot be reached'); }
   const live = r.headers.get('X-App-Version'); if (live && live !== __APP_VERSION__) dispatchEvent(new Event('newversion'));
   const d = await r.json().catch(() => ({}));
@@ -33,5 +33,7 @@ export const api = {
   people: () => call<Person[]>('GET', 'people'), addPerson: (p: Partial<Person>) => call<Person>('POST', 'people', p), editPerson: (id: string, p: Partial<Person>) => call<Person>('PUT', `people/${id}`, p), removePerson: (id: string, moveTo?: string) => call('DELETE', `people/${id}`, { moveTo }), remove: (k: Kind, id: string) => call('DELETE', `${k}/${id}`),
   versions: (id: string) => call<number[]>('GET', `designs/${id}/versions`), version: (id: string, v: number) => call<Doc>('GET', `designs/${id}/versions/${v}`),
   meta: (id: string) => call<Meta>('GET', `designs/${id}/meta`),
+  /** Put a file where a program on this computer can fetch it once or twice in the next few minutes. */
+  handoff: (file: Uint8Array, name: string) => call<{ path: string }>('POST', `handoff?name=${encodeURIComponent(name)}`, file),
   thumb: (k: Kind, m: Meta) => `/api/${k}/${m.id}/thumb?r=${m.rev}`,
 };

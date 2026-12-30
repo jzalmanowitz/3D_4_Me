@@ -6,6 +6,12 @@ import { DEFAULT_SETTINGS, type Doc, type MeshData, type Node, type Settings } f
 import { readNotes, type Note } from './notes';
 
 /* ---------- design files ---------- */
+/** Design files are plain JSON, described in docs/FORMAT.md. Before 1.9 they were called just .3d4me. */
+export const DESIGN_FILE = '.3d4me.json';
+export const isDesignFile = (name: string) => /\.(3d4me|json)$/i.test(name);
+/** "Mount.3d4me.json" is Mount, and a browser's second copy "Mount.3d4me (1).json" is Mount (1). */
+export const designName = (name: string) => name.replace(/\.json$/i, '').replace(/\.3d4me( \(\d+\))?$/i, '$1');
+export const writeDesign = (d: Doc) => JSON.stringify(d, null, 1);
 const CHUNK = 0x8000;
 function b64(a: ArrayBufferView): string {
   const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); let s = '';

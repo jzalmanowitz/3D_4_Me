@@ -65,10 +65,14 @@ Looks and light are for the screen only.
 
 | | Formats |
 |---|---|
-| Import | STL, OBJ, 3MF, SVG |
-| Export | STL, 3MF with colours, OBJ, SVG of the bottom outline (for laser cutting), and the whole design as a 3D_4_Me file |
+| Import | STL, OBJ, 3MF, SVG, 3D_4_Me designs (`.3d4me.json`) and backups |
+| Export | STL, 3MF with colours, OBJ, SVG of the bottom outline (for laser cutting), and the whole design as `.3d4me.json` |
 
 Small faults in imported meshes are repaired. Imported parts can be cut and grouped like any other shape. With objects selected, a model export contains only the selection, and the menu says so.
+
+**Open in slicer** sends the design, or just the selection, to Bambu Studio or OrcaSlicer on your computer as a 3MF. Check it, slice it and print from there: the slicer already knows your printer. The slicer must be installed on the device you are using and able to reach this server. It downloads the file through a private link that stops working after ten minutes. Bambu Studio asks first, because your server is not on its own list of sites. With any other slicer, use **Export** and open the file.
+
+**Your designs are not locked in.** A `.3d4me.json` file is plain JSON in an [open, documented format](docs/FORMAT.md). It keeps every shape, hole and group, so you can load it into a fresh install, ungroup it and resize one shape. An automated test does exactly that. **Download backup** on the front page saves all your designs this way.
 
 **Bringing in work from other tools:** export it there as STL (or OBJ/3MF) and drop the files onto the front page. Each becomes a design. Imported models are meshes, so the original separate shapes and settings are not recovered.
 

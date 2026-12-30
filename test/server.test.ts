@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 // @ts-expect-error plain JavaScript module
@@ -18,6 +18,22 @@ async function start(opts = {}) {
   return { call, port };
 }
 afterAll(() => { open.forEach(s => s.close()); dirs.forEach(d => fs.rmSync(d, { recursive: true })); });
+
+describe('slicer handoff', () => {
+  it('serves a model by private link without a sign-in, and nothing else', async () => {
+    const s = await start({ password: 'pw' }), at = `http://127.0.0.1:${s.port}`, file = new Uint8Array([0x50, 0x4b, 3, 4, 1, 2, 3]), H = { 'X-3D4Me': '1' };
+    expect((await fetch(`${at}/api/handoff?name=Cup`, { method: 'POST', headers: H, body: file })).status).toBe(401);
+    const cookie = (await s.call('POST', 'login', { password: 'pw' })).cookie!.split(';')[0], put = (body: BodyInit, name = 'Cup') => fetch(`${at}/api/handoff?name=${encodeURIComponent(name)}`, { method: 'POST', headers: { ...H, cookie }, body });
+    expect((await put('hello')).status).toBe(400); const { path: p } = await (await put(file, '../a b/Cup')).json(); expect(p).toMatch(/^\/api\/handoff\/[0-9a-f]{48}\/abCup\.3mf$/);
+    const r = await fetch(at + p); expect(r.status).toBe(200); expect(new Uint8Array(await r.arrayBuffer())).toEqual(file); expect((await fetch(at + p, { method: 'HEAD' })).headers.get('content-length')).toBe('7');
+    expect((await fetch(`${at}/api/handoff/${'0'.repeat(48)}/Cup.3mf`)).status).toBe(404); expect((await fetch(`${at}/api/handoff`)).status).toBe(401);
+  });
+  it('forgets a model after ten minutes, and the oldest when full', async () => {
+    const s = await start({ maxBody: 3000 }), at = `http://127.0.0.1:${s.port}`, put = async () => { const b = new Uint8Array(1200); b.set([0x50, 0x4b, 3, 4]); return at + (await (await fetch(`${at}/api/handoff`, { method: 'POST', headers: { 'X-3D4Me': '1' }, body: b })).json()).path; };
+    const [a, b, c] = [await put(), await put(), await put()]; expect([(await fetch(a)).status, (await fetch(b)).status, (await fetch(c)).status]).toEqual([404, 200, 200]);
+    const now = Date.now(); vi.spyOn(Date, 'now').mockReturnValue(now + 11 * 60e3); expect((await fetch(c)).status).toBe(404); vi.restoreAllMocks();
+  });
+});
 
 describe('server', () => {
   let s: Awaited<ReturnType<typeof start>>; beforeAll(async () => { s = await start({ maxBody: 5000 }); });

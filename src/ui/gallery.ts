@@ -1,6 +1,6 @@
 import { claudeButton } from './assist';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { fromDoc, toDoc } from '../core/io';
+import { DESIGN_FILE, designName, fromDoc, isDesignFile, toDoc, writeDesign } from '../core/io';
 import { DEFAULT_SETTINGS, type Doc } from '../core/types';
 import { api, place, type Folder, type Meta, type Person } from './api';
 import { face } from './people';
@@ -20,13 +20,13 @@ export async function openGallery(root: HTMLElement, hasPassword: boolean, perso
   const bring = async (files: File[]) => {
     let n = 0; const made: Meta[] = [], one = async (name: string, d: Doc, was?: Listed) => { fromDoc(d); made.push(await api.create('designs', name, d, coverOf(d), { folder: was?.folder ? (await api.folderNamed(was.folder)).id : into(), tags: was?.tags })); n++; };
     for (const f of files) try {
-      const name = f.name.replace(/\.[^.]+$/, '');
-      if (/\.zip$/i.test(f.name)) { const z = unzipSync(new Uint8Array(await f.arrayBuffer()), { filter: x => x.name.endsWith('.3d4me') || x.name === LIST }), was = readList(z[LIST]); delete z[LIST]; for (const [k, v] of Object.entries(z)) await one(k.replace(/^.*\//, '').replace(/( \[[0-9a-f]+\])?\.3d4me$/, ''), readDesign(strFromU8(v)), was[k]); }
-      else if (/\.(3d4me|json)$/i.test(f.name)) await one(name, readDesign(await f.text())); else await one(name, toDoc(await importFile(f), DEFAULT_SETTINGS));
+      const name = isDesignFile(f.name) ? designName(f.name) : f.name.replace(/\.[^.]+$/, '');
+      if (/\.zip$/i.test(f.name)) { const z = unzipSync(new Uint8Array(await f.arrayBuffer()), { filter: x => x.name === LIST || isDesignFile(x.name) }), was = readList(z[LIST]); delete z[LIST]; for (const [k, v] of Object.entries(z)) await one(designName(k.replace(/^.*\//, '')).replace(/ \[[0-9a-f]+\]$/, ''), readDesign(strFromU8(v)), was[k]); }
+      else if (isDesignFile(f.name)) await one(name, readDesign(await f.text())); else await one(name, toDoc(await importFile(f), DEFAULT_SETTINGS));
     } catch (e) { fail(new Error(`${f.name}: ${errorText(e)}`)); }
     if (n === 1 && files.length === 1) go(made[0]); else if (n) { toast(`Added ${n} designs`); refresh(); }
   };
-  const backup = async () => { const list = all.filter(m => !m.trashed && mine(m)); if (!list.length) throw new Error('There are no designs to back up'); const z: Record<string, Uint8Array> = {}, was: Record<string, Listed> = {}; for (const m of list) { const f = folders.find(x => x.id === m.folder)?.name, k = `${f ? `${fileName(f)}/` : ''}${fileName(m.name)} [${m.id}].3d4me`; z[k] = strToU8(JSON.stringify((await api.get('designs', m.id)).doc)); was[k] = { folder: f, tags: m.tags }; } z[LIST] = strToU8(JSON.stringify(was)); download(`3D_4_Me ${fileName(person.name)} ${new Date().toISOString().slice(0, 10)}.zip`, zipSync(z)); };
+  const backup = async () => { const list = all.filter(m => !m.trashed && mine(m)); if (!list.length) throw new Error('There are no designs to back up'); const z: Record<string, Uint8Array> = {}, was: Record<string, Listed> = {}; for (const m of list) { const f = folders.find(x => x.id === m.folder)?.name, k = `${f ? `${fileName(f)}/` : ''}${fileName(m.name)} [${m.id}]${DESIGN_FILE}`; z[k] = strToU8(writeDesign((await api.get('designs', m.id)).doc)); was[k] = { folder: f, tags: m.tags }; } z[LIST] = strToU8(JSON.stringify(was)); download(`3D_4_Me ${fileName(person.name)} ${new Date().toISOString().slice(0, 10)}.zip`, zipSync(z)); };
   const sendCopy = async (m: Meta) => {
     const others = (await api.people()).filter(p => p.id !== person.id); if (!others.length) throw new Error('Add another person first: choose your name at the top, then Add person');
     const to = h('select', { 'aria-label': 'Send to' }, ...others.map(p => h('option', { value: p.id }, p.name)));
@@ -74,7 +74,7 @@ export async function openGallery(root: HTMLElement, hasPassword: boolean, perso
   search.oninput = draw; // Pick up things other people have just shared.
   const again = () => { if (!document.querySelector('dialog,.menu')) refresh().catch(() => {}); }; addEventListener('focus', again); const over = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); }, drop = (e: DragEvent) => { if (e.dataTransfer?.files.length && !e.dataTransfer.types.includes(DRAG)) { e.preventDefault(); bring([...e.dataTransfer.files]); } }; addEventListener('dragover', over); addEventListener('drop', drop);
   const more = h('button', { 'aria-label': 'More', onclick: () => menu(more, [{ label: 'Download backup of these designs', icon: 'download', run: backup }, { label: 'Light or dark', icon: 'moon', run: toggleTheme }, ...(hasPassword ? [{ label: 'Sign out', icon: 'out', run: async () => { await api.logout(); location.reload(); } }] : [])]) }, icon('more'));
-  root.replaceChildren(h('div', { class: 'gallery' }, h('header', {}, h('div', { class: 'brand' }, h('img', { src: '/icon.svg', alt: '' }), '3D_4_Me'), search, binBtn, h('button', { onclick: async () => bring(await pickFiles(`${MODEL_TYPES},.3d4me,.zip`)) }, icon('upload'), 'Import'), h('button', { class: 'primary', onclick: () => api.create('designs', 'Untitled design', blank(), undefined, { folder: into() }).then(go, fail) }, icon('plus'), 'New design'), more, h('button', { class: 'whoami', title: 'Switch person', 'aria-label': `${person.name}: switch person`, onclick: leave }, face(person), person.name)), h('main', {}, up, h('div', { class: 'headrow' }, head, headEnd), tagBar, folderGrid, grid, sharedBox), claudeButton(), versionTag())); draw();
+  root.replaceChildren(h('div', { class: 'gallery' }, h('header', {}, h('div', { class: 'brand' }, h('img', { src: '/icon.svg', alt: '' }), '3D_4_Me'), search, binBtn, h('button', { onclick: async () => bring(await pickFiles(`${MODEL_TYPES},.json,.3d4me,.zip`)) }, icon('upload'), 'Import'), h('button', { class: 'primary', onclick: () => api.create('designs', 'Untitled design', blank(), undefined, { folder: into() }).then(go, fail) }, icon('plus'), 'New design'), more, h('button', { class: 'whoami', title: 'Switch person', 'aria-label': `${person.name}: switch person`, onclick: leave }, face(person), person.name)), h('main', {}, up, h('div', { class: 'headrow' }, head, headEnd), tagBar, folderGrid, grid, sharedBox), claudeButton(), versionTag())); draw();
   return async () => { removeEventListener('focus', again); removeEventListener('dragover', over); removeEventListener('drop', drop); };
 }
 function coverOf(d: Doc): string | undefined { try { const { nodes } = fromDoc(d); return nodes.length ? pictures([nodes.length === 1 ? nodes[0] : group(nodes)], 320)[0] : undefined; } catch { return undefined; } }
